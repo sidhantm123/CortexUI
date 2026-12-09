@@ -10,11 +10,11 @@ delete details that the code or git history already records.
 
 | | |
 |---|---|
-| Active branch | `docs/claude-md-sync` (from `main` @ `d603350`, after PR #8 merged the README screenshots) |
-| Last commit | CLAUDE.md brought up to date after PR #8 |
+| Active branch | `release/v1.1.0` (from `main` @ `70ed521`, after PR #9) |
+| Last commit | `APP_VERSION` 1.1.0 (ships the update notifier, §1 item 38) |
 | Released | **CortexUI 1.0.0**, published 2026-11-19: `github.com/sidhantm123/CortexUI/releases/latest` |
 | Tests | 216 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | None scheduled. Release 1.1.0 (with the update notifier) when the user wants it |
+| Next step | After the merge: tag `v1.1.0` (user's OK), the workflow drafts the release, the user publishes it |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
