@@ -10,8 +10,8 @@ delete details that the code or git history already records.
 
 | | |
 |---|---|
-| Active branch | `docs/readme-screenshots` (from `main` @ `048cf86`, after PR #7 merged the dev cycle) |
-| Last commit | README screenshots (`docs/screenshots/`, recording name masked) |
+| Active branch | `docs/claude-md-sync` (from `main` @ `d603350`, after PR #8 merged the README screenshots) |
+| Last commit | CLAUDE.md brought up to date after PR #8 |
 | Released | **CortexUI 1.0.0**, published 2026-11-19: `github.com/sidhantm123/CortexUI/releases/latest` |
 | Tests | 216 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
 | Next step | None scheduled. Release 1.1.0 (with the update notifier) when the user wants it |
@@ -113,11 +113,13 @@ delete details that the code or git history already records.
     ≤ once a day, never in `--smoke-test`), a thread emits `MainWindow._update_checked`; the offer opens the asset
     for this machine (Rosetta → Apple Silicon) in the browser. HTTPS uses certifi (`requirements.txt`): python.org
     builds have no CA certs, so the smoke test fails without them. 1.0.0 users must update by hand once.
+39. (`2e8dfd1`, PR #8 → `d603350`) README Screenshots section: five masked copies in `docs/screenshots/` (one large,
+    then a 2×2 grid), the user's originals git-ignored; the recording code scrubbed from the current files.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
-- **`main`:** everything so far (PR #4 `NSP_Basic`, PR #5 settings help, PR #6 `release/v1.0` = 1.0.0). New work
-  branches from it; releases are tags on `main` (`v1.0.0` = `8eb0c0d`).
+- **`main`:** everything so far (PR #4 `NSP_Basic`, PR #5 settings help, PR #6 `release/v1.0` = 1.0.0, PR #7 dev
+  cycle, PR #8 README screenshots). New work branches from it; releases are tags on `main` (`v1.0.0` = `8eb0c0d`).
 - **`nsp_pipeline`:** a **local archive only, never merge it**. It held an elaborate NSP preprocessing pipeline the user dropped
   as "too complicated". Its `nsp_pipeline/events.py` helpers were reused in `dsp/events.py`.
 
@@ -442,9 +444,9 @@ write it, the code or the date in tracked files, commit messages, PR texts or sc
 - **Machine:** M1 MacBook Air, 8 GB RAM, 256 GB disk (~15 GB free): avoid holding whole-file arrays of all
   channels, and mind disk space (`.venv` 1.3 GB, a build ~0.4 GB).
 - **Toolchain (native arm64 since 2026-11-19):** Homebrew in `/opt/homebrew` (Python 3.13, `gh`). The old Intel
-  Homebrew in `/usr/local` (Rosetta; unsupported by Homebrew since Sept 2026) still holds the user's other tools until
-  they move them. Before the switch everything ran under Rosetta and local builds were Intel; native compute is
-  the same speed, reads ~30 % faster (REF 20 s × 136 ch: 0.9 vs 1.3 s), tests 14 vs 20 s.
+  Homebrew in `/usr/local` (Rosetta) is removed; the user's other tools are native too. Before the switch
+  everything ran under Rosetta and local builds were Intel; native compute is the same speed, reads ~30 % faster
+  (REF 20 s × 136 ch: 0.9 vs 1.3 s), tests 14 vs 20 s.
 - **Venv:** `.venv/` inside the repo (untracked). **Run:** `.venv/bin/python main.py`.
 - **Requirements:**
   - `requirements.txt` pins PySide6 6.10, pyqtgraph 0.14, neo 0.14.5, scipy, numpy and tdt.
