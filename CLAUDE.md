@@ -10,11 +10,11 @@ delete details that the code or git history already records.
 
 | | |
 |---|---|
-| Active branch | `release/v1.1.0` (from `main` @ `70ed521`, after PR #9) |
-| Last commit | `APP_VERSION` 1.1.0 (ships the update notifier, §1 item 38) |
-| Released | **CortexUI 1.0.0**, published 2026-11-19: `github.com/sidhantm123/CortexUI/releases/latest` |
+| Active branch | `docs/record-1.1.0` (from `main` @ `69e1e2e`, after PR #10) |
+| Last commit | CortexUI 1.1.0 release recorded (§1 item 40) |
+| Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
 | Tests | 216 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | After the merge: tag `v1.1.0` (user's OK), the workflow drafts the release, the user publishes it |
+| Next step | None scheduled. The roadmap features (§4) wait for the user |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -115,11 +115,17 @@ delete details that the code or git history already records.
     builds have no CA certs, so the smoke test fails without them. 1.0.0 users must update by hand once.
 39. (`2e8dfd1`, PR #8 → `d603350`) README Screenshots section: five masked copies in `docs/screenshots/` (one large,
     then a 2×2 grid), the user's originals git-ignored; the recording code scrubbed from the current files.
+40. **CortexUI 1.1.0 released** (PR #10 → `main` @ `69e1e2e`, tag `v1.1.0`; published 2026-12-09), the first with the
+    update notifier. Release run 48344262396: the Apple Silicon job twice found no runner (GitHub macOS arm64
+    capacity, cancelled after 15 min) and passed on the third `gh run rerun --failed`. The released Apple Silicon
+    `.dmg` passed the smoke test on REF (~5 s); the live update check offers 1.1.0 to a 1.0.0 copy, the right file
+    per machine.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
 - **`main`:** everything so far (PR #4 `NSP_Basic`, PR #5 settings help, PR #6 `release/v1.0` = 1.0.0, PR #7 dev
-  cycle, PR #8 README screenshots). New work branches from it; releases are tags on `main` (`v1.0.0` = `8eb0c0d`).
+  cycle, PR #8 README screenshots, PR #10 = 1.1.0). New work branches from it; releases are tags on `main`
+  (`v1.0.0` = `8eb0c0d`, `v1.1.0` = `69e1e2e`).
 - **`nsp_pipeline`:** a **local archive only, never merge it**. It held an elaborate NSP preprocessing pipeline the user dropped
   as "too complicated". Its `nsp_pipeline/events.py` helpers were reused in `dsp/events.py`.
 
@@ -402,10 +408,11 @@ tests/                unittest; test_blackrock.py has write_nsx_23() to build sy
 
 ## 4. Roadmap
 
-### CortexUI 1.0.0: released 2026-11-19 (§1 items 33–37)
+### Releases: 1.0.0 (2026-11-19, §1 items 33–37), 1.1.0 (2026-12-09, item 40)
 Untested by a person: the Windows `.zip` and the Intel `.dmg` (only the CI smoke test). **Next release:** bump
 `APP_VERSION` in `version.py`, merge into `main`, then tag `vX.Y.Z` **only with the user's OK at that moment**; the
 workflow makes a draft; the user tries the files and publishes. A published tag is never moved (fix → next version).
+A job that finds no runner (GitHub capacity) is retried with `gh run rerun RUN --failed`; the draft waits for all three.
 
 ### Audit fixes (approved 2026-11-17): all 11 steps done (§1 items 13, 14, 16–24)
 Untested for lack of data: TDT `.sev` stores, a real TDT block, a lab probeinterface file.
