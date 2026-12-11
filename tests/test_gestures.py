@@ -99,6 +99,31 @@ class TestTimePlotGestures(unittest.TestCase):
         self.assertNotEqual(list(self.vb.viewRange()[1]), y)
 
 
+class TestThresholdInView(unittest.TestCase):
+    """The y auto-fit keeps the spike threshold lines in view, also when no sample reaches them."""
+
+    def test_auto_fit_includes_the_lines(self):
+        plot = TimeSeriesPlot()
+        plot.resize(900, 500)
+        plot.set_empty(False)
+        plot.show()
+        t = np.arange(3000) / 30000.0
+        plot.set_data(np.sin(2 * np.pi * 50 * t)[None, :] * 20e-6, t, [0])  # ±20 µV
+        plot.set_view_range(0.0, 0.1)
+        vb = plot.plot_item().getViewBox()
+        app.processEvents()
+        self.assertLess(vb.viewRange()[1][0], -19e-6)
+        plot.set_threshold_lines([-45e-6])
+        app.processEvents()
+        lo, hi = vb.viewRange()[1]
+        self.assertLess(lo, -45e-6)
+        self.assertLess(hi, 25e-6)  # the top still fits the data
+        plot.set_threshold_lines([])
+        app.processEvents()
+        self.assertGreater(vb.viewRange()[1][0], -25e-6)  # hidden: back to the data alone
+        plot.close()
+
+
 class TestRangeMenuUnits(unittest.TestCase):
     """The right-click y range uses the axis' units (µV, mV), not the data's volts."""
 

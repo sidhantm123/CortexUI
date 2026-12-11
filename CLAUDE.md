@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 5: y-axis right-click range in µV/mV (§1 item 45) |
+| Last commit | Step 6: threshold line kept in view (§1 item 46) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 232 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Step 6: threshold line in view; then the PR |
+| Tests | 233 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | PR for steps 1–6 (items 41–46); the user merges. A 1.2.0 release only when asked |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -81,31 +81,15 @@ delete details that the code or git history already records.
 32. (`6bc089f`) Every editable setting explained (user request): `ui/help_text.py` holds one entry per setting (74; title,
     text, default) used for the tooltips (`explain(key, field, label)`) and **Help → Settings Guide** (F1;
     non-modal, searchable). `tests/test_help.py` fails on any editable control without a tooltip.
-33. (`1c8e821`) Packaging step 1: the app is **CortexUI** (`version.py`: `APP_NAME`, `APP_VERSION`, `APP_URL`; title, splash,
-    About). No organization name, so `error.log` is in `~/Library/Application Support/CortexUI/` (`%APPDATA%\CortexUI`);
-    `QSettings("NSP", "MultiChannelNeuralViewer")` is kept on purpose (saved preferences carry over).
-    `main.py --smoke-test FOLDER` opens the folder in the real window and exits 0 once the first processed buffer
-    is in, or 1 on an error box, error toast, uncaught exception or 60 s; it prints the result, or (no console:
-    the windowed Windows app) writes a failure to `error.log`. `tests/test_smoke.py` runs it in a subprocess.
-34. (`2bec03c`) Packaging step 2: `packaging/make_icons.py` makes the icons from the **user's logo**
-    `assets/logo.png` (pink action potential on near-black, 1254 px; replaced the drawn icon after step 4) as a
-    rounded tile: `assets/icon.png`, `.ico` (PNG entries, no Pillow), `.icns` (iconutil, Apple's 824/1024 grid).
-    Below 128 px the line is dilated to ≥ 1.6 px (it faded at 16–32 px). Window icon outside macOS. `cortexui.spec` (replaces `tdt_viewer.spec`; `upx=False`, `h5py` excluded,
-    `LSMinimumSystemVersion` 14.0) and `packaging/make_dmg.sh` (ditto + Applications link, hdiutil UDZO, retries).
-    Local Intel build: 181 MB app, 87 MB `.dmg`, ad-hoc signed, smoke test OK on REF (5 s warm, ~40 s first run).
-35. (`a237f04`, fixes `f80f111` `71a5723` `e3b3191`) Packaging step 3: `.github/workflows/release.yml` + release notes.
-    (Since dev-cycle step 1 it runs on PRs into `main`, tags and on demand; `concurrency` cancels superseded runs;
-    draft notes = `release_notes.md` + `releases/generate-notes`; a tag with `-` makes a pre-release.)
-    The first CI runs found: Windows can't delete a still-mapped `.nsX` (`tests.remove_dir`), and **the test process
-    crashed at exit after "OK" on every platform** (see Conventions: exit via `os._exit`, `python -m tests`). Job
-    logs need admin rights, so failures go to public annotations (`packaging/ci_annotate.py`). First green run
-    44378241396 (6 min): artifacts Apple Silicon 73.6 MB, Intel 81.9 MB, Windows 103 MB.
-36. (`fbebb28`, logo `84e8771`) Packaging step 4: README Download section (`…/releases/latest`), how to make a release, macOS first-launch help.
-
-37. **CortexUI 1.0.0 released** (PR #6 → `main` @ `8eb0c0d`, tag `v1.0.0`; the user published the draft on
-    2026-11-19). Release run 44383360463. The released Apple Silicon `.dmg`, downloaded from `releases/latest`, ran
-    natively (arm64, `minos` 14.0, signature valid) and passed the smoke test on REF.
-
+33–36. (`1c8e821` `2bec03c` `a237f04` `fbebb28`) Packaging: the app is **CortexUI** (`version.py`); `error.log` in
+    `~/Library/Application Support/CortexUI/` (`%APPDATA%\CortexUI`); `QSettings("NSP", "MultiChannelNeuralViewer")`
+    kept on purpose (preferences carry over). `main.py --smoke-test FOLDER`: exit 0 once the first processed buffer
+    is in, 1 on an error box/toast/exception or 60 s (`tests/test_smoke.py`). Icons from the user's logo
+    `assets/logo.png` (`packaging/make_icons.py`, line dilated below 128 px); `cortexui.spec` (`upx=False`, `h5py`
+    excluded, macOS ≥ 14); `packaging/make_dmg.sh`; `.github/workflows/release.yml` (job logs need admin, so failures
+    go to public annotations: `packaging/ci_annotate.py`); README Download section.
+37. Releases: **1.0.0** (PR #6 → `8eb0c0d`, 2026-11-19) and **1.1.0** (item 40). Each released Apple Silicon `.dmg`
+    passed the smoke test on REF.
 38. Dev cycle (plan 2026-11-19; `c2af013` `2e92f78` `0ecfc7c`): native Apple Silicon `.venv` (step 0); `main` protected
     by ruleset `main` + auto-deleted merged branches (applied via `gh api`), Build on PRs/tags/on demand with
     superseded runs cancelled, beta pre-releases, generated notes (step 1); **update notifier** (step 2): Help →
@@ -113,13 +97,9 @@ delete details that the code or git history already records.
     ≤ once a day, never in `--smoke-test`), a thread emits `MainWindow._update_checked`; the offer opens the asset
     for this machine (Rosetta → Apple Silicon) in the browser. HTTPS uses certifi (`requirements.txt`): python.org
     builds have no CA certs, so the smoke test fails without them. 1.0.0 users must update by hand once.
-39. (`2e8dfd1`, PR #8 → `d603350`) README Screenshots section: five masked copies in `docs/screenshots/` (one large,
-    then a 2×2 grid), the user's originals git-ignored; the recording code scrubbed from the current files.
-40. **CortexUI 1.1.0 released** (PR #10 → `main` @ `69e1e2e`, tag `v1.1.0`; published 2026-12-09), the first with the
-    update notifier. Release run 48344262396: the Apple Silicon job twice found no runner (GitHub macOS arm64
-    capacity, cancelled after 15 min) and passed on the third `gh run rerun --failed`. The released Apple Silicon
-    `.dmg` passed the smoke test on REF (~5 s); the live update check offers 1.1.0 to a 1.0.0 copy, the right file
-    per machine.
+39. (PR #8) README Screenshots: masked copies in `docs/screenshots/`, the originals git-ignored.
+40. **CortexUI 1.1.0 released** (PR #10 → `69e1e2e`, 2026-12-09): the update notifier. Its Apple Silicon job twice
+    found no GitHub runner and passed on the third `gh run rerun --failed`; 1.1.0 is offered to a 1.0.0 copy.
 41. Choose recordings (user request): a recording is the files sharing a name (`blackrock_io.list_recordings`; only
     names with a `.nsX`). A Blackrock folder with several asks (`ui/recording_chooser.py`: Load All / tick rows +
     Load Selected / Cancel = nothing changes); `load_block(..., recordings=[names])`, saved in sessions (`recordings`;
@@ -141,6 +121,11 @@ delete details that the code or git history already records.
 45. Y-axis right-click range in the axis' units (user request): pyqtgraph's ViewBox menu showed/took volts while the
     axis shows µV/mV (`left_scale` relabels ticks only). `plot_widget.ScaledViewBoxMenu` (made by `TimeZoomViewBox`)
     scales the y fields; `set_y_display_scale(1e6, "µV")` (Time Series) / `(1e3, "mV")` (analog); "Y axis (µV)".
+46. Fix (user report): **the threshold line sometimes didn't show on the Spike tab.** Reproduced on REF (0.25 s
+    view at ~206 s: line −43.0 µV, y range −40.3…41.9 µV): the lines are `ignoreBounds` and y auto-fits the data, so
+    with no sample beyond k·σ (k 4.75; short/quiet views) the line sat just outside. `TimeZoomViewBox.set_y_include`
+    (`childrenBounds` adds the levels), set by `set_threshold_lines`. Outside Single mode the panel says why there
+    is no line.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
@@ -285,7 +270,8 @@ tests/                unittest; test_blackrock.py has write_nsx_23() to build sy
   - **σ vs whole recording (explained to the user):** same formula and pipeline. The panel σ follows the view. In 4b,
     **decided (2026-11-03): σ per electrode is frozen from the current view at click time** (not from clean stretches or
     per chunk).
-  - Threshold lines are `ignoreBounds` InfiniteLines, so they don't affect y auto-fit.
+  - Threshold lines are `ignoreBounds` InfiniteLines (their own bounds are useless), but the y auto-fit includes
+    their levels (`TimeZoomViewBox.set_y_include`), so a quiet view still shows them.
   - Line drags set k = |y|/σ, coalesced by a 30 ms timer. On REF Elec 10 (BP 250–5000, 10 s view): σ 7.7 µV, 19
     crossings.
 - **Spikes (4b):**

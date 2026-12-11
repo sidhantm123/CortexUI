@@ -1835,6 +1835,10 @@ class MainWindow(QMainWindow):
         if not self._spike_overlay_visible(state) or not single:
             self._sigma_selected = None
             self._time_plot.set_threshold_lines([])
+            if not single:
+                self._spike_panel.set_hints(
+                    ["The threshold line shows when one electrode is plotted (Channels → Single Channel)."]
+                )
             return
 
         s = state.spike_settings

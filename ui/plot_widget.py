@@ -98,6 +98,9 @@ class TimeZoomViewBox(pg.ViewBox):
 
     set_max_span limits how far out the time axis can zoom, whatever the input (pyqtgraph
     enforces it on every range change); a zoom-out that stops at it emits sigMaxSpanHit.
+
+    set_y_include adds y values the auto-fit keeps in view along with the data (the spike
+    threshold lines, which are ignoreBounds items and would otherwise sit outside a quiet view).
     """
 
     sigMaxSpanHit = Signal()
@@ -106,6 +109,7 @@ class TimeZoomViewBox(pg.ViewBox):
         menu = kwargs.pop("enableMenu", True)
         super().__init__(*args, enableMenu=False, **kwargs)
         self._max_span: Optional[float] = None
+        self._y_include: List[float] = []
         if menu:
             self.state["enableMenu"] = True
             self.menu = ScaledViewBoxMenu(self)
@@ -114,6 +118,21 @@ class TimeZoomViewBox(pg.ViewBox):
         """The y axis shows the data (volts) × scale in unit, e.g. 1e6 and "µV": so does the right-click range."""
         if isinstance(self.menu, ScaledViewBoxMenu):
             self.menu.set_y_scale(scale, unit)
+
+    def set_y_include(self, levels: List[float]):
+        """Keep these y values (data units) inside the auto-fitted y range; [] for none."""
+        levels = [float(v) for v in levels]
+        if levels != self._y_include:
+            self._y_include = levels
+            self.updateAutoRange()
+
+    def childrenBounds(self, frac=None, orthoRange=(None, None), items=None):
+        bounds = super().childrenBounds(frac=frac, orthoRange=orthoRange, items=items)
+        if self._y_include:
+            lo, hi = min(self._y_include), max(self._y_include)
+            y = bounds[1]
+            bounds[1] = [lo, hi] if y is None else [min(y[0], lo), max(y[1], hi)]
+        return bounds
 
     def set_max_span(self, seconds: Optional[float]):
         """Longest visible time span, in seconds (None = unlimited)."""
@@ -476,10 +495,11 @@ class TimeSeriesPlot(QWidget):
     def set_threshold_lines(self, levels: List[float]):
         """
         Show draggable horizontal threshold lines at these y values (volts); [] hides them.
-        Positions aren't touched while the user is dragging one.
+        Positions aren't touched while the user is dragging one. The y auto-fit keeps them in view.
         """
         if self._dragging_threshold:
             return
+        self._plot.getViewBox().set_y_include(levels)
         while len(self._threshold_lines) < len(levels):
             line = pg.InfiniteLine(
                 angle=0, movable=True,
