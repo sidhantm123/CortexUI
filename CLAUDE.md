@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 2: dialogs open at the last folder (§1 item 42) |
+| Last commit | Step 3: Basic blanking's Apply right under its settings (§1 item 43) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 227 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Steps 3–6: Basic Apply higher, Zero fill, y-axis menu in µV/mV, threshold line in view |
+| Tests | 228 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Steps 4–6: Zero fill, y-axis menu in µV/mV, threshold line in view |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -130,6 +130,10 @@ delete details that the code or git history already records.
 42. Dialogs open at the last folder (user request): QSettings `last_recording_dir` (set by every successful load,
     sessions too) and `last_session_dir`; Open Folder starts at the recording's parent, Open File inside it
     (`main_window.start_dir`: nearest existing folder, else the system default).
+43. Basic blanking's Apply right under its settings (user request): a `QTabWidget` is as tall as its tallest page
+    (`sizeHint`, `minimumSizeHint` and `heightForWidth` all take the max; size-policy tricks don't help), so
+    `blanking_panel._CurrentPageTabs` answers for the current page; in Basic the tabs don't stretch and a trailing
+    stretch takes the spare height. Advanced unchanged.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

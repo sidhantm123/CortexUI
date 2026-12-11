@@ -1,7 +1,7 @@
 """Blanking tab: per-modality settings for removing stimulation artifacts around events."""
 from typing import Dict, List
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import QSize, Signal, Qt
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QScrollArea,
+    QSizePolicy,
 )
 
 from core.app_state import AppState
@@ -36,6 +37,34 @@ def _spin(minimum: float, maximum: float, decimals: int, suffix: str, step: floa
     spin.setSingleStep(step)
     spin.setSuffix(suffix)
     return spin
+
+
+class _CurrentPageTabs(QTabWidget):
+    """A QTabWidget as tall as its current page (Qt's is as tall as its tallest page)."""
+
+    def _fit(self, hint: QSize, page_hint) -> QSize:
+        pages = [self.widget(i) for i in range(self.count())]
+        current = self.currentWidget()
+        if current is None:
+            return hint
+        tallest = max(page_hint(p).height() for p in pages)
+        return QSize(hint.width(), hint.height() - tallest + page_hint(current).height())
+
+    def sizeHint(self) -> QSize:
+        return self._fit(super().sizeHint(), lambda p: p.sizeHint())
+
+    def minimumSizeHint(self) -> QSize:
+        return self._fit(super().minimumSizeHint(), lambda p: p.minimumSizeHint())
+
+    def heightForWidth(self, width: int) -> int:
+        # Layouts ask this when a page wraps text; Qt's answer is also the tallest page's
+        current = self.currentWidget()
+        if current is None or not current.hasHeightForWidth():
+            return -1
+        pages = [self.widget(i) for i in range(self.count())]
+        frame = super().sizeHint() - QSize(max(p.sizeHint().width() for p in pages),
+                                           max(p.sizeHint().height() for p in pages))
+        return current.heightForWidth(width - frame.width()) + frame.height()
 
 
 class ModalityBlankingPage(QWidget):
@@ -60,11 +89,13 @@ class ModalityBlankingPage(QWidget):
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
+        self._layout = layout
 
-        self._mode_tabs = QTabWidget()
+        self._mode_tabs = _CurrentPageTabs()
         self._mode_tabs.addTab(self._make_basic(), "Basic")
         self._mode_tabs.addTab(self._make_advanced(), "Advanced")
         self._mode_tabs.currentChanged.connect(self._on_changed)
+        self._mode_tabs.currentChanged.connect(self._fit_mode)
         for i in range(self._mode_tabs.count()):
             self._mode_tabs.setTabToolTip(i, tooltip("blanking.mode"))
         layout.addWidget(self._mode_tabs, 1)
@@ -84,6 +115,23 @@ class ModalityBlankingPage(QWidget):
         buttons.addWidget(self._remove_btn)
         layout.addLayout(buttons)
         explain("blanking.apply", self._apply_btn, self._remove_btn)
+        layout.addStretch(0)  # takes the spare height in Basic (see _fit_mode)
+        self._fit_mode()
+
+    def _fit_mode(self, *_):
+        """
+        The mode tabs take the current page's height, not the tallest page's (Advanced, with its
+        trials table): in Basic, Apply sits right under the few settings instead of below the fold.
+        Advanced still stretches to fill the tab.
+        """
+        advanced = self._mode_tabs.currentIndex() == 1
+        self._mode_tabs.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Expanding if advanced else QSizePolicy.Policy.Maximum,
+        )
+        self._layout.setStretchFactor(self._mode_tabs, 1 if advanced else 0)
+        self._layout.setStretch(self._layout.count() - 1, 0 if advanced else 1)
+        self._mode_tabs.updateGeometry()
 
     def _make_basic(self) -> QWidget:
         page = QWidget()

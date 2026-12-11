@@ -21,6 +21,30 @@ from blackrock_io import RecordingFiles  # noqa: E402
 from ui.recording_chooser import RecordingChooserDialog  # noqa: E402
 
 
+class TestBlankingModeHeight(unittest.TestCase):
+    """Basic blanking's few settings don't take the Advanced page's height (Apply stays in view)."""
+
+    def test_mode_tabs_follow_the_current_page(self):
+        from core.app_state import AppState
+        from models.analog import StimEvent
+        from ui.blanking_panel import ModalityBlankingPage
+        state = AppState()
+        state.events = [StimEvent("ICMS", i + 1, 1.0 + i, 1.5 + i, "ns5", 3, "ainp1") for i in range(5)]
+        page = ModalityBlankingPage(state, "ICMS")
+        tabs = page._mode_tabs
+        tabs.setCurrentIndex(1)
+        advanced = tabs.sizeHint().height(), tabs.heightForWidth(300)
+        tabs.setCurrentIndex(0)
+        basic = tabs.sizeHint().height(), tabs.heightForWidth(300)
+        self.assertLess(basic[0], advanced[0] - 150)
+        self.assertLess(basic[1], advanced[1] - 150)
+        page.resize(320, 700)
+        page.show()
+        app.processEvents()
+        self.assertLess(page._apply_btn.geometry().bottom(), 350)  # right under the padding settings
+        page.close()
+
+
 class TestStartFolder(unittest.TestCase):
     """File dialogs open at the last recording's folder, or the nearest folder above it that exists."""
 
