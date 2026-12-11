@@ -21,6 +21,23 @@ from blackrock_io import RecordingFiles  # noqa: E402
 from ui.recording_chooser import RecordingChooserDialog  # noqa: E402
 
 
+class TestStartFolder(unittest.TestCase):
+    """File dialogs open at the last recording's folder, or the nearest folder above it that exists."""
+
+    def test_saved_parent_and_fallbacks(self):
+        import tempfile
+        from tests import remove_dir
+        from ui.main_window import start_dir
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(remove_dir, tmp)
+        rec = os.path.join(tmp, "data", "rec1")
+        os.makedirs(rec)
+        self.assertEqual(start_dir(rec), rec)
+        self.assertEqual(start_dir(rec, parent=True), os.path.join(tmp, "data"))
+        self.assertEqual(start_dir(os.path.join(tmp, "data", "gone", "rec9")), os.path.join(tmp, "data"))
+        self.assertEqual(start_dir(""), "")
+
+
 class TestRecordingChooser(unittest.TestCase):
 
     def setUp(self):

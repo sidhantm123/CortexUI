@@ -39,7 +39,7 @@ Get the latest version from **[Releases](https://github.com/sidhantm123/CortexUI
 
 ## Supported data
 
-Open a recording folder via **File → Open Recording Folder…**, drag-and-drop, or `python main.py /path/to/folder`. The format is detected automatically. When a Blackrock folder holds several recordings (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**. To open one recording directly, use **File → Open Recording File…** and pick any of its files (e.g. its `.ns5`), or drop the file on the window.
+Open a recording folder via **File → Open Recording Folder…**, drag-and-drop, or `python main.py /path/to/folder`. The format is detected automatically. When a Blackrock folder holds several recordings (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**. To open one recording directly, use **File → Open Recording File…** and pick any of its files (e.g. its `.ns5`), or drop the file on the window. Both open dialogs start where your last recording was, also after a restart (session dialogs: where your last session was).
 
 | System | Files | Notes |
 |---|---|---|

@@ -92,6 +92,23 @@ def _scrolling(widget: QWidget) -> QScrollArea:
     return scroll
 
 
+def start_dir(saved: str, parent: bool = False) -> str:
+    """
+    Where a file dialog opens: the saved folder (its parent with parent=True), or the nearest
+    folder above it that still exists; "" (the system's default) when nothing is saved.
+    """
+    if not saved:
+        return ""
+    path = Path(saved)
+    if parent:
+        path = path.parent
+    while not path.is_dir():
+        if path.parent == path:
+            return ""
+        path = path.parent
+    return str(path)
+
+
 def _placeholder_tab(text: str) -> QWidget:
     """Empty tab for a feature that is coming in a later step."""
     widget = QWidget()
@@ -756,10 +773,11 @@ class MainWindow(QMainWindow):
 
     def _on_open_folder(self):
         """Handle open folder action."""
+        # Opens where the last recording was, with that folder among its neighbours
         folder = QFileDialog.getExistingDirectory(
             self,
             "Select TDT Block or Blackrock Recording Folder",
-            "",
+            start_dir(self._settings.value("last_recording_dir", "", type=str), parent=True),
             QFileDialog.Option.ShowDirsOnly,
         )
 
@@ -776,7 +794,10 @@ class MainWindow(QMainWindow):
 
     def _on_open_file(self):
         """Open one recording by any of its files (e.g. its .ns5): the folder's other recordings stay closed."""
-        path, _ = QFileDialog.getOpenFileName(self, "Select a Recording File", "", self.RECORDING_FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select a Recording File", start_dir(self._settings.value("last_recording_dir", "", type=str)),
+            self.RECORDING_FILE_FILTER,
+        )
         if path:
             self.open_path(path)
 
@@ -833,6 +854,7 @@ class MainWindow(QMainWindow):
 
         try:
             block = self._app_state.load_block(folder_path, recordings=recordings)
+            self._settings.setValue("last_recording_dir", folder_path)
 
             # Update UI
             self._stream_panel.set_block(block)
@@ -2237,13 +2259,14 @@ class MainWindow(QMainWindow):
         filepath, _ = QFileDialog.getSaveFileName(
             self,
             "Save Session",
-            "",
+            start_dir(self._settings.value("last_session_dir", "", type=str)),
             "JSON Files (*.json)",
         )
 
         if filepath:
             try:
                 self._app_state.save_session(filepath)
+                self._settings.setValue("last_session_dir", os.path.dirname(filepath))
                 self._toast.show_message(f"Session saved to {filepath}")
             except Exception as e:
                 QMessageBox.warning(
@@ -2255,7 +2278,7 @@ class MainWindow(QMainWindow):
         filepath, _ = QFileDialog.getOpenFileName(
             self,
             "Load Session",
-            "",
+            start_dir(self._settings.value("last_session_dir", "", type=str)),
             "JSON Files (*.json)",
         )
 
@@ -2263,10 +2286,12 @@ class MainWindow(QMainWindow):
             self._stop_jobs()
             try:
                 self._app_state.load_session(filepath)
+                self._settings.setValue("last_session_dir", os.path.dirname(filepath))
 
                 # Update UI
                 block = self._app_state.block
                 if block:
+                    self._settings.setValue("last_recording_dir", block.path)
                     self._stream_panel.set_block(block)
 
                     if self._app_state.current_stream:
