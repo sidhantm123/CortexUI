@@ -4,7 +4,7 @@ from typing import Iterable, List, Sequence, Tuple
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from models.blanking import BlankResult, BlankingSettings, CUBIC
+from models.blanking import BlankResult, BlankingSettings, CUBIC, ZERO
 from models.filter_config import FilterConfig, FilterType
 from .filters import design_filter, apply_filter
 
@@ -103,7 +103,10 @@ def basic_result(modality: str, stream: str, events, channels: Sequence[int],
 
 
 def _fill_gap(row: np.ndarray, i0: int, i1: int, method: str):
-    """Replace row[i0:i1] by interpolating between the samples just outside it."""
+    """Replace row[i0:i1] with zeros (ZERO) or by interpolating between the samples just outside it."""
+    if method == ZERO:
+        row[i0:i1] = 0.0
+        return
     n = row.size
     has_left, has_right = i0 > 0, i1 < n
     if not has_left and not has_right:
@@ -132,8 +135,8 @@ def apply_blanking(
 ) -> np.ndarray:
     """
     Return a float copy of data (rows = channel_indices) with every blank interval that
-    overlaps this buffer interpolated across. Intervals cut by the buffer edge hold the
-    edge value. When no interval overlaps, ``data`` itself is returned (no copy).
+    overlaps this buffer filled (interpolated across, or zeroed). Intervals cut by the buffer
+    edge hold the edge value when interpolated. When no interval overlaps, ``data`` itself is returned (no copy).
     """
     data = np.asarray(data)
     n_samples = data.shape[-1] if data.ndim else 0

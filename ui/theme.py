@@ -189,13 +189,14 @@ def _stylesheet() -> str:
                     min-height: 4px; max-height: 4px; }}
     QProgressBar::chunk {{ background: {ACCENT}; border-radius: 2px; }}
 
-    /* Check boxes and radio buttons: visible outline on dark, accent when on */
-    QCheckBox::indicator, QRadioButton::indicator {{ width: 13px; height: 13px;
+    /* Check boxes (also in tables) and radio buttons: visible outline on dark, accent when on */
+    QCheckBox::indicator, QAbstractItemView::indicator, QRadioButton::indicator {{ width: 13px; height: 13px;
         border: 1px solid #4A4D55; background: {RAISED}; }}
-    QCheckBox::indicator {{ border-radius: 3px; }}
+    QCheckBox::indicator, QAbstractItemView::indicator {{ border-radius: 3px; }}
     QRadioButton::indicator {{ border-radius: 7px; }}
     QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {ACCENT}; }}
-    QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url("{check}"); }}
+    QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT};
+        image: url("{check}"); }}
     QRadioButton::indicator:checked {{ border-color: {ACCENT};
         background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
                     stop:0 {ACCENT}, stop:0.5 {ACCENT}, stop:0.56 {RAISED}, stop:1 {RAISED}); }}

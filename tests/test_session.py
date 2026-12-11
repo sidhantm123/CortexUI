@@ -97,6 +97,25 @@ class TestAtomicLoads(unittest.TestCase):
         st = restored.stream_states["ns5"]
         self.assertEqual((st.fft_fmin, st.fft_fmax), (55.0, 65.0))
 
+    def test_recording_choice_is_saved(self):
+        data = np.zeros((300, 2), dtype=np.int16)
+        write_nsx_23(os.path.join(self.rec, "rec2.ns5"), [(0, data)])
+        self.app.load_block(self.rec, recordings=["rec2"])
+        self.app.save_session(self.session)
+        restored = AppState()
+        restored.load_session(self.session)
+        self.assertEqual(restored.block.name, "rec2")
+        self.assertEqual(list(restored.stream_states), ["ns5"])
+        self.assertEqual(restored.stream_states["ns5"].num_channels, 2)
+
+        with open(self.session) as f:
+            old = json.load(f)
+        del old["recordings"]  # a session from before the choice: the whole folder, as then
+        with open(self.session, "w") as f:
+            json.dump(old, f)
+        restored.load_session(self.session)
+        self.assertEqual(sorted(restored.stream_states), ["rec.ns5", "rec2.ns5"])
+
     def test_save_is_atomic(self):
         self.app.save_session(self.session)
         with open(self.session) as f:

@@ -99,5 +99,65 @@ class TestTimePlotGestures(unittest.TestCase):
         self.assertNotEqual(list(self.vb.viewRange()[1]), y)
 
 
+class TestThresholdInView(unittest.TestCase):
+    """The y auto-fit keeps the spike threshold lines in view, also when no sample reaches them."""
+
+    def test_auto_fit_includes_the_lines(self):
+        plot = TimeSeriesPlot()
+        plot.resize(900, 500)
+        plot.set_empty(False)
+        plot.show()
+        t = np.arange(3000) / 30000.0
+        plot.set_data(np.sin(2 * np.pi * 50 * t)[None, :] * 20e-6, t, [0])  # ±20 µV
+        plot.set_view_range(0.0, 0.1)
+        vb = plot.plot_item().getViewBox()
+        app.processEvents()
+        self.assertLess(vb.viewRange()[1][0], -19e-6)
+        plot.set_threshold_lines([-45e-6])
+        app.processEvents()
+        lo, hi = vb.viewRange()[1]
+        self.assertLess(lo, -45e-6)
+        self.assertLess(hi, 25e-6)  # the top still fits the data
+        plot.set_threshold_lines([])
+        app.processEvents()
+        self.assertGreater(vb.viewRange()[1][0], -25e-6)  # hidden: back to the data alone
+        plot.close()
+
+
+class TestRangeMenuUnits(unittest.TestCase):
+    """The right-click y range uses the axis' units (µV, mV), not the data's volts."""
+
+    def test_time_series_menu_in_microvolts(self):
+        from ui.plot_widget import ScaledViewBoxMenu
+        plot = TimeSeriesPlot()
+        vb = plot.plot_item().getViewBox()
+        self.assertIsInstance(vb.menu, ScaledViewBoxMenu)
+        vb.setYRange(-120e-6, 80e-6, padding=0)
+        vb.menu.updateState()
+        y = vb.menu.ctrl[1]
+        self.assertEqual((y.minText.text(), y.maxText.text()), ("-120", "80"))
+        self.assertTrue(any(a.text() == "Y axis (µV)" for a in vb.menu.actions()))
+        y.minText.setText("-50")
+        y.maxText.setText("not a number")  # keeps the current maximum
+        vb.menu.yRangeTextChanged()
+        lo, hi = vb.viewRange()[1]
+        self.assertAlmostEqual(lo, -50e-6)
+        self.assertAlmostEqual(hi, 80e-6)
+        x = vb.menu.ctrl[0]  # time stays in seconds
+        vb.setXRange(2.0, 4.0, padding=0)
+        vb.menu.updateState()
+        self.assertEqual(x.minText.text(), "2")
+        plot.close()
+
+    def test_analog_menu_in_millivolts(self):
+        from ui.analog_plot import AnalogPlot
+        plot = AnalogPlot()
+        vb = plot._plot.getViewBox()
+        vb.setYRange(-0.002, 0.005, padding=0)
+        vb.menu.updateState()
+        self.assertEqual((vb.menu.ctrl[1].minText.text(), vb.menu.ctrl[1].maxText.text()), ("-2", "5"))
+        plot.close()
+
+
 if __name__ == "__main__":
     unittest.main()

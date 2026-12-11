@@ -8,6 +8,7 @@ BASIC = "basic"
 ADVANCED = "advanced"
 LINEAR = "linear"
 CUBIC = "cubic"
+ZERO = "zero"  # blanked samples set to 0 V instead of interpolated
 
 
 @dataclass
@@ -25,7 +26,7 @@ class BlankingSettings:
     multiplier: float = 1.5  # quiet = spike-band RMS below multiplier x the channel's baseline RMS
     min_post_ms: float = 100.0
     max_post_ms: float = 5000.0
-    interpolation: str = LINEAR
+    interpolation: str = LINEAR  # how blanked samples are filled: LINEAR, CUBIC or ZERO
     excluded_trials: List[int] = field(default_factory=list)  # event numbers left unblanked
 
     def to_dict(self) -> dict:

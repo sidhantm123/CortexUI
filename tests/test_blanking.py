@@ -14,7 +14,7 @@ from dsp.blanking import (
 )
 from models import StreamState, StimEvent
 from models.analog import number_events
-from models.blanking import BlankResult, BlankingSettings, ADVANCED, CUBIC, LINEAR
+from models.blanking import BlankResult, BlankingSettings, ADVANCED, CUBIC, LINEAR, ZERO
 from core.app_state import AppState
 
 FS = 1000.0
@@ -47,6 +47,14 @@ class TestInterpolation(unittest.TestCase):
         x[0, 400:500] = 50.0
         out = apply_blanking(x, self.t, [0], [result([0], [[0.4]], [[0.499]], CUBIC)])
         np.testing.assert_allclose(out[0, 400:500], self.t[400:500] ** 2, atol=1e-6)
+
+    def test_zero_sets_the_interval_to_zero(self):
+        out = apply_blanking(self.x, self.t, [0, 1], [result([0], [[0.4]], [[0.499]], ZERO)])
+        np.testing.assert_array_equal(out[0, 400:500], 0.0)
+        np.testing.assert_array_equal(out[0, :400], self.x[0, :400])
+        np.testing.assert_array_equal(out[0, 500:], self.x[0, 500:])
+        out = apply_blanking(self.x, self.t, [0, 1], [result([0], [[0.95]], [[1.5]], ZERO)])
+        np.testing.assert_array_equal(out[0, 950:], 0.0)  # cut by the buffer edge: still zero
 
     def test_interval_crossing_buffer_edge_holds_edge_value(self):
         out = apply_blanking(self.x, self.t, [0, 1], [result([0, 1], [[0.95, 0.95]], [[1.5, 1.5]])])

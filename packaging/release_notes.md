@@ -30,7 +30,7 @@ Install a new version the same way as the first time (on a Mac, replace the old 
 
 ## Getting started
 
-Choose **File → Open Recording Folder…** (or drop a folder on the window). Hover any setting to see what it does, or open **Help → Settings Guide** for all of them.
+Choose **File → Open Recording Folder…** (or drop a folder on the window); if the folder holds several recordings, pick the ones to load. **File → Open Recording File…** opens one recording from any of its files (e.g. its `.ns5`). Hover any setting to see what it does, or open **Help → Settings Guide** for all of them.
 
 ## Problems
 

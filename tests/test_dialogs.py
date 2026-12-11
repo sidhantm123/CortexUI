@@ -17,6 +17,100 @@ from ui.filter_panel import EXCLUDED, ChannelGroupWidget, FilterEditDialog  # no
 from ui.probe_import_dialog import ProbeImportDialog  # noqa: E402
 from ui.spectrum_panel import SpectrumPanel  # noqa: E402
 from models import StreamState  # noqa: E402
+from blackrock_io import RecordingFiles  # noqa: E402
+from ui.recording_chooser import RecordingChooserDialog  # noqa: E402
+
+
+class TestBlankingModeHeight(unittest.TestCase):
+    """Basic blanking's few settings don't take the Advanced page's height (Apply stays in view)."""
+
+    def test_mode_tabs_follow_the_current_page(self):
+        from core.app_state import AppState
+        from models.analog import StimEvent
+        from ui.blanking_panel import ModalityBlankingPage
+        state = AppState()
+        state.events = [StimEvent("ICMS", i + 1, 1.0 + i, 1.5 + i, "ns5", 3, "ainp1") for i in range(5)]
+        page = ModalityBlankingPage(state, "ICMS")
+        tabs = page._mode_tabs
+        tabs.setCurrentIndex(1)
+        advanced = tabs.sizeHint().height(), tabs.heightForWidth(300)
+        tabs.setCurrentIndex(0)
+        basic = tabs.sizeHint().height(), tabs.heightForWidth(300)
+        self.assertLess(basic[0], advanced[0] - 150)
+        self.assertLess(basic[1], advanced[1] - 150)
+        page.resize(320, 700)
+        page.show()
+        app.processEvents()
+        self.assertLess(page._apply_btn.geometry().bottom(), 350)  # right under the padding settings
+        page.close()
+
+    def test_fill_choice_is_shared_by_both_modes(self):
+        from core.app_state import AppState
+        from models.analog import StimEvent
+        from models.blanking import ZERO, BASIC
+        from ui.blanking_panel import ModalityBlankingPage
+        state = AppState()
+        state.events = [StimEvent("ICMS", 1, 1.0, 1.5, "ns5", 3, "ainp1")]
+        page = ModalityBlankingPage(state, "ICMS")
+        page._fill_radios[ZERO].click()
+        settings = state.get_blanking_settings("ICMS")
+        self.assertEqual((settings.mode, settings.interpolation), (BASIC, ZERO))
+        page._mode_tabs.setCurrentIndex(1)
+        self.assertEqual(settings.interpolation, ZERO)  # the same choice in Advanced
+        self.assertTrue(page._fill_radios[ZERO].isChecked())
+
+
+class TestStartFolder(unittest.TestCase):
+    """File dialogs open at the last recording's folder, or the nearest folder above it that exists."""
+
+    def test_saved_parent_and_fallbacks(self):
+        import tempfile
+        from tests import remove_dir
+        from ui.main_window import start_dir
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(remove_dir, tmp)
+        rec = os.path.join(tmp, "data", "rec1")
+        os.makedirs(rec)
+        self.assertEqual(start_dir(rec), rec)
+        self.assertEqual(start_dir(rec, parent=True), os.path.join(tmp, "data"))
+        self.assertEqual(start_dir(os.path.join(tmp, "data", "gone", "rec9")), os.path.join(tmp, "data"))
+        self.assertEqual(start_dir(""), "")
+
+
+class TestRecordingChooser(unittest.TestCase):
+
+    def setUp(self):
+        self.dialog = RecordingChooserDialog([
+            RecordingFiles("a", [5], True, True, 8_100_000_000),
+            RecordingFiles("b", [2, 5], False, False, 40_000_000),
+            RecordingFiles("c", [5], True, False, 900),
+        ])
+        buttons = {b.text(): b for b in self.dialog.findChildren(QPushButton)}
+        self.load_selected, self.load_all = buttons["Load Selected"], buttons["Load All"]
+
+    def test_rows_describe_each_recording_once(self):
+        table = self.dialog._table
+        self.assertEqual(table.rowCount(), 3)
+        self.assertEqual([table.item(r, 1).text() for r in range(3)], ["ns5 · nev · ccf", "ns2 + ns5", "ns5 · nev"])
+        self.assertEqual([table.item(r, 2).text() for r in range(3)], ["8.1 GB", "40 MB", "1 kB"])
+
+    def test_a_click_anywhere_on_a_row_ticks_it(self):
+        self.assertFalse(self.load_selected.isEnabled())
+        self.dialog._table.cellClicked.emit(1, 2)
+        self.dialog._table.cellClicked.emit(2, 0)
+        self.assertEqual(self.dialog.checked(), ["b", "c"])
+        self.assertTrue(self.load_selected.isEnabled())
+        self.dialog._table.cellClicked.emit(1, 1)
+        self.dialog._table.cellClicked.emit(2, 0)
+        self.assertFalse(self.load_selected.isEnabled())
+
+    def test_load_selected_and_load_all(self):
+        self.dialog._table.cellClicked.emit(0, 0)
+        self.load_selected.click()
+        self.assertEqual(self.dialog.result(), self.dialog.DialogCode.Accepted)
+        self.assertEqual(self.dialog.selected(), ["a"])
+        self.load_all.click()
+        self.assertIsNone(self.dialog.selected())
 
 
 class TestProbeTableEditor(unittest.TestCase):

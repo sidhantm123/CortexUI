@@ -41,6 +41,7 @@ class AnalogPlot(QWidget):
         self._pinch = enable_pinch_zoom(self._graphics, self._plot.getViewBox())
         # Data stays in volts; the axis shows mV (tick labels scaled only)
         theme.style_plot(self._plot, self._graphics, left_scale=1e3)
+        self._plot.getViewBox().set_y_display_scale(1e3, "mV")
         theme.axis_label(self._plot, "bottom", "Time (s)")
         theme.axis_label(self._plot, "left", "Analog (mV)")
         self._plot.getAxis("left").setWidth(LEFT_AXIS_WIDTH)
