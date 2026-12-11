@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.app_state import AppState
-from models.blanking import BASIC, ADVANCED, LINEAR, CUBIC, BlankingSettings
+from models.blanking import BASIC, ADVANCED, LINEAR, CUBIC, ZERO, BlankingSettings
 from .help_text import explain, tooltip
 from .theme import set_role, set_primary
 
@@ -100,6 +100,22 @@ class ModalityBlankingPage(QWidget):
             self._mode_tabs.setTabToolTip(i, tooltip("blanking.mode"))
         layout.addWidget(self._mode_tabs, 1)
 
+        # How blanked samples are filled: both modes (below the tabs, under Advanced's trials table)
+        fill_row = QHBoxLayout()
+        fill_label = QLabel("Fill:")
+        fill_row.addWidget(fill_label)
+        self._fill_group = QButtonGroup(self)
+        self._fill_radios = {}
+        for i, (method, text) in enumerate(((LINEAR, "Linear"), (CUBIC, "Cubic"), (ZERO, "Zero"))):
+            radio = QRadioButton(text)
+            self._fill_group.addButton(radio, i)
+            self._fill_radios[method] = radio
+            fill_row.addWidget(radio)
+        fill_row.addStretch()
+        self._fill_group.idClicked.connect(self._on_changed)
+        explain("blanking.interpolation", fill_label, *self._fill_radios.values())
+        layout.addLayout(fill_row)
+
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
         set_role(self._status_label, "secondary")
@@ -147,7 +163,7 @@ class ModalityBlankingPage(QWidget):
         explain("blanking.pre", self._pre_spin, form.labelForField(self._pre_spin))
         explain("blanking.post", self._post_spin, form.labelForField(self._post_spin))
         layout.addWidget(group)
-        note = QLabel("Every trial and every electrode is blanked, then filled by linear interpolation.")
+        note = QLabel("Every trial and every electrode is blanked, then filled as chosen below.")
         note.setWordWrap(True)
         set_role(note, "secondary")
         layout.addWidget(note)
@@ -211,20 +227,6 @@ class ModalityBlankingPage(QWidget):
         self._trials_table.itemChanged.connect(self._on_trial_toggled)
         layout.addWidget(self._trials_table, 1)
         explain("blanking.trials", trials_label, self._all_trials_check, self._trials_table)
-
-        interp_row = QHBoxLayout()
-        interp_label = QLabel("Interpolation:")
-        interp_row.addWidget(interp_label)
-        self._interp_group = QButtonGroup(self)
-        self._linear_radio = QRadioButton("Linear")
-        self._cubic_radio = QRadioButton("Cubic")
-        for i, radio in enumerate((self._linear_radio, self._cubic_radio)):
-            self._interp_group.addButton(radio, i)
-            interp_row.addWidget(radio)
-        interp_row.addStretch()
-        self._interp_group.idClicked.connect(self._on_changed)
-        explain("blanking.interpolation", interp_label, self._linear_radio, self._cubic_radio)
-        layout.addLayout(interp_row)
         return page
 
     # ---------------------------------------------------------------- state
@@ -245,7 +247,7 @@ class ModalityBlankingPage(QWidget):
         self._mult_spin.setValue(s.multiplier)
         self._min_post_spin.setValue(s.min_post_ms)
         self._max_post_spin.setValue(s.max_post_ms)
-        (self._cubic_radio if s.interpolation == CUBIC else self._linear_radio).setChecked(True)
+        self._fill_radios.get(s.interpolation, self._fill_radios[LINEAR]).setChecked(True)
 
         self._trials_table.blockSignals(True)
         events = self.events()
@@ -308,7 +310,7 @@ class ModalityBlankingPage(QWidget):
         s.multiplier = self._mult_spin.value()
         s.min_post_ms = self._min_post_spin.value()
         s.max_post_ms = max(self._max_post_spin.value(), s.min_post_ms)
-        s.interpolation = CUBIC if self._cubic_radio.isChecked() else LINEAR
+        s.interpolation = next(m for m, radio in self._fill_radios.items() if radio.isChecked())
         self._app_state.mark_blanking_stale(self._modality)
         self.stale_changed.emit()
         self._update_rule()

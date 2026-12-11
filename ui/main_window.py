@@ -53,7 +53,7 @@ from dsp import decimate_for_display
 from dsp.blanking import basic_result, blank_spans
 from dsp.metrics import compute_vrms
 from dsp.spikes import robust_sigma, NEGATIVE, POSITIVE, BOTH
-from models.blanking import ADVANCED
+from models.blanking import ADVANCED, ZERO
 from models.filter_config import FilterType
 from tdt_io import TDTReader
 from version import APP_NAME, APP_URL, APP_VERSION
@@ -2014,7 +2014,8 @@ class MainWindow(QMainWindow):
             else:
                 how = f"pre {s.pre_ms:g} ms, post {s.post_ms:g} ms"
             stale = "  (out of date when exported)" if r.stale else ""
-            lines.append(f"  {r.modality}: {how}, {r.interpolation} interpolation, {r.summary()}{stale}")
+            fill = "zero fill" if r.interpolation == ZERO else f"{r.interpolation} interpolation"
+            lines.append(f"  {r.modality}: {how}, {fill}, {r.summary()}{stale}")
         return lines
 
     def _update_plot_chips(self):

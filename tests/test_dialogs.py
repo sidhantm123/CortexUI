@@ -44,6 +44,21 @@ class TestBlankingModeHeight(unittest.TestCase):
         self.assertLess(page._apply_btn.geometry().bottom(), 350)  # right under the padding settings
         page.close()
 
+    def test_fill_choice_is_shared_by_both_modes(self):
+        from core.app_state import AppState
+        from models.analog import StimEvent
+        from models.blanking import ZERO, BASIC
+        from ui.blanking_panel import ModalityBlankingPage
+        state = AppState()
+        state.events = [StimEvent("ICMS", 1, 1.0, 1.5, "ns5", 3, "ainp1")]
+        page = ModalityBlankingPage(state, "ICMS")
+        page._fill_radios[ZERO].click()
+        settings = state.get_blanking_settings("ICMS")
+        self.assertEqual((settings.mode, settings.interpolation), (BASIC, ZERO))
+        page._mode_tabs.setCurrentIndex(1)
+        self.assertEqual(settings.interpolation, ZERO)  # the same choice in Advanced
+        self.assertTrue(page._fill_radios[ZERO].isChecked())
+
 
 class TestStartFolder(unittest.TestCase):
     """File dialogs open at the last recording's folder, or the nearest folder above it that exists."""

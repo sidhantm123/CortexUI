@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 3: Basic blanking's Apply right under its settings (§1 item 43) |
+| Last commit | Step 4: Zero fill, one Fill row for both modes (§1 item 44) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 228 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Steps 4–6: Zero fill, y-axis menu in µV/mV, threshold line in view |
+| Tests | 230 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Steps 5–6: y-axis menu in µV/mV, threshold line in view |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -134,6 +134,10 @@ delete details that the code or git history already records.
     (`sizeHint`, `minimumSizeHint` and `heightForWidth` all take the max; size-policy tricks don't help), so
     `blanking_panel._CurrentPageTabs` answers for the current page; in Basic the tabs don't stretch and a trailing
     stretch takes the spare height. Advanced unchanged.
+44. Zero fill (user request): `models.blanking.ZERO`, `_fill_gap` sets 0 V. The fill choice (`settings.interpolation`)
+    was already used by Basic but shown only in Advanced (Basic's note said "linear"): one **Fill: Linear | Cubic |
+    Zero** row below the mode tabs now serves both. Help text warns that Zero on unfiltered data with an offset
+    leaves steps that filters ring at.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
