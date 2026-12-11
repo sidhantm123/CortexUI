@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStacke
 from PySide6.QtGui import QColor
 
 import pyqtgraph as pg
+from pyqtgraph.graphicsItems.ViewBox.ViewBoxMenu import ViewBoxMenu
 
 from . import theme
 
@@ -52,6 +53,38 @@ class EmptyStack(QStackedWidget):
 _AMPLITUDE_ZOOM_KEYS = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
 
 
+class ScaledViewBoxMenu(ViewBoxMenu):
+    """
+    pyqtgraph's right-click menu with the y range in the units the axis shows (µV, mV) instead of
+    the data's volts: the fields show volts × scale, and typed values are divided by it.
+    """
+
+    _y_scale = 1.0
+
+    def set_y_scale(self, scale: float, unit: str):
+        self._y_scale = scale
+        y_menu = next(a for a in self.actions() if a.menu() is not None and a.text().startswith("Y"))
+        y_menu.setText(f"Y axis ({unit})" if unit else "Y axis")
+        self.valid = False  # refill the fields when it next opens
+
+    def updateState(self):
+        super().updateState()
+        lo, hi = self.view().getState(copy=False)["targetRange"][1]
+        self.ctrl[1].minText.setText("%0.5g" % (lo * self._y_scale))
+        self.ctrl[1].maxText.setText("%0.5g" % (hi * self._y_scale))
+
+    def _validateRangeText(self, axis):
+        if axis != 1:
+            return super()._validateRangeText(axis)
+        values = list(self.view().viewRange()[1])  # a field that isn't a number keeps its value
+        for i, text in enumerate((self.ctrl[1].minText.text(), self.ctrl[1].maxText.text())):
+            try:
+                values[i] = float(text) / self._y_scale
+            except ValueError:
+                pass
+        return values
+
+
 class TimeZoomViewBox(pg.ViewBox):
     """
     ViewBox for time series: scrolling zooms time only, while y fits the visible data.
@@ -70,8 +103,17 @@ class TimeZoomViewBox(pg.ViewBox):
     sigMaxSpanHit = Signal()
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+        menu = kwargs.pop("enableMenu", True)
+        super().__init__(*args, enableMenu=False, **kwargs)
         self._max_span: Optional[float] = None
+        if menu:
+            self.state["enableMenu"] = True
+            self.menu = ScaledViewBoxMenu(self)
+
+    def set_y_display_scale(self, scale: float, unit: str):
+        """The y axis shows the data (volts) × scale in unit, e.g. 1e6 and "µV": so does the right-click range."""
+        if isinstance(self.menu, ScaledViewBoxMenu):
+            self.menu.set_y_scale(scale, unit)
 
     def set_max_span(self, seconds: Optional[float]):
         """Longest visible time span, in seconds (None = unlimited)."""
@@ -303,6 +345,7 @@ class TimeSeriesPlot(QWidget):
         self._pinch = enable_pinch_zoom(self._graphics_widget, self._plot.getViewBox())
         # Data stays in volts; the axis shows µV (tick labels scaled only)
         theme.style_plot(self._plot, self._graphics_widget, left_scale=1e6)
+        self._plot.getViewBox().set_y_display_scale(1e6, "µV")
         theme.axis_label(self._plot, "bottom", "Time (s)")
         theme.axis_label(self._plot, "left", "Amplitude (µV)")
         # Fixed axis width so the linked analog plot lines up in time

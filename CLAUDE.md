@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 4: Zero fill, one Fill row for both modes (§1 item 44) |
+| Last commit | Step 5: y-axis right-click range in µV/mV (§1 item 45) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 230 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Steps 5–6: y-axis menu in µV/mV, threshold line in view |
+| Tests | 232 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Step 6: threshold line in view; then the PR |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -138,6 +138,9 @@ delete details that the code or git history already records.
     was already used by Basic but shown only in Advanced (Basic's note said "linear"): one **Fill: Linear | Cubic |
     Zero** row below the mode tabs now serves both. Help text warns that Zero on unfiltered data with an offset
     leaves steps that filters ring at.
+45. Y-axis right-click range in the axis' units (user request): pyqtgraph's ViewBox menu showed/took volts while the
+    axis shows µV/mV (`left_scale` relabels ticks only). `plot_widget.ScaledViewBoxMenu` (made by `TimeZoomViewBox`)
+    scales the y fields; `set_y_display_scale(1e6, "µV")` (Time Series) / `(1e3, "mV")` (analog); "Y axis (µV)".
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

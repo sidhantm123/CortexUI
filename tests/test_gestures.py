@@ -99,5 +99,40 @@ class TestTimePlotGestures(unittest.TestCase):
         self.assertNotEqual(list(self.vb.viewRange()[1]), y)
 
 
+class TestRangeMenuUnits(unittest.TestCase):
+    """The right-click y range uses the axis' units (µV, mV), not the data's volts."""
+
+    def test_time_series_menu_in_microvolts(self):
+        from ui.plot_widget import ScaledViewBoxMenu
+        plot = TimeSeriesPlot()
+        vb = plot.plot_item().getViewBox()
+        self.assertIsInstance(vb.menu, ScaledViewBoxMenu)
+        vb.setYRange(-120e-6, 80e-6, padding=0)
+        vb.menu.updateState()
+        y = vb.menu.ctrl[1]
+        self.assertEqual((y.minText.text(), y.maxText.text()), ("-120", "80"))
+        self.assertTrue(any(a.text() == "Y axis (µV)" for a in vb.menu.actions()))
+        y.minText.setText("-50")
+        y.maxText.setText("not a number")  # keeps the current maximum
+        vb.menu.yRangeTextChanged()
+        lo, hi = vb.viewRange()[1]
+        self.assertAlmostEqual(lo, -50e-6)
+        self.assertAlmostEqual(hi, 80e-6)
+        x = vb.menu.ctrl[0]  # time stays in seconds
+        vb.setXRange(2.0, 4.0, padding=0)
+        vb.menu.updateState()
+        self.assertEqual(x.minText.text(), "2")
+        plot.close()
+
+    def test_analog_menu_in_millivolts(self):
+        from ui.analog_plot import AnalogPlot
+        plot = AnalogPlot()
+        vb = plot._plot.getViewBox()
+        vb.setYRange(-0.002, 0.005, padding=0)
+        vb.menu.updateState()
+        self.assertEqual((vb.menu.ctrl[1].minText.text(), vb.menu.ctrl[1].maxText.text()), ("-2", "5"))
+        plot.close()
+
+
 if __name__ == "__main__":
     unittest.main()
