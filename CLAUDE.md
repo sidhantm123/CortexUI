@@ -10,11 +10,11 @@ delete details that the code or git history already records.
 
 | | |
 |---|---|
-| Active branch | `docs/record-1.1.0` (from `main` @ `69e1e2e`, after PR #10) |
-| Last commit | CortexUI 1.1.0 release recorded (§1 item 40) |
+| Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
+| Last commit | Step 1: choose recordings / Open Recording File (§1 item 41) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 216 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | None scheduled. The roadmap features (§4) wait for the user |
+| Tests | 226 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Steps 2–6: dialogs at the last folder, Basic Apply higher, Zero fill, y-axis menu in µV/mV, threshold line in view |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -120,6 +120,13 @@ delete details that the code or git history already records.
     capacity, cancelled after 15 min) and passed on the third `gh run rerun --failed`. The released Apple Silicon
     `.dmg` passed the smoke test on REF (~5 s); the live update check offers 1.1.0 to a 1.0.0 copy, the right file
     per machine.
+41. Choose recordings (user request): a recording is the files sharing a name (`blackrock_io.list_recordings`; only
+    names with a `.nsX`). A Blackrock folder with several asks (`ui/recording_chooser.py`: Load All / tick rows +
+    Load Selected / Cancel = nothing changes); `load_block(..., recordings=[names])`, saved in sessions (`recordings`;
+    missing = all, as before). **File → Open Recording File…** (and dropping or passing a file) opens the recording
+    of that name (TDT file → its folder). Each recording now takes labels from its own `.ccf` (`find_ccf`: same name,
+    else the only `.ccf` not named after another recording; before, all used the first recording's). `--smoke-test`
+    loads all (`ask=False`). Table checkboxes are styled like `QCheckBox` (theme).
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

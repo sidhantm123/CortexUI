@@ -17,6 +17,44 @@ from ui.filter_panel import EXCLUDED, ChannelGroupWidget, FilterEditDialog  # no
 from ui.probe_import_dialog import ProbeImportDialog  # noqa: E402
 from ui.spectrum_panel import SpectrumPanel  # noqa: E402
 from models import StreamState  # noqa: E402
+from blackrock_io import RecordingFiles  # noqa: E402
+from ui.recording_chooser import RecordingChooserDialog  # noqa: E402
+
+
+class TestRecordingChooser(unittest.TestCase):
+
+    def setUp(self):
+        self.dialog = RecordingChooserDialog([
+            RecordingFiles("a", [5], True, True, 8_100_000_000),
+            RecordingFiles("b", [2, 5], False, False, 40_000_000),
+            RecordingFiles("c", [5], True, False, 900),
+        ])
+        buttons = {b.text(): b for b in self.dialog.findChildren(QPushButton)}
+        self.load_selected, self.load_all = buttons["Load Selected"], buttons["Load All"]
+
+    def test_rows_describe_each_recording_once(self):
+        table = self.dialog._table
+        self.assertEqual(table.rowCount(), 3)
+        self.assertEqual([table.item(r, 1).text() for r in range(3)], ["ns5 · nev · ccf", "ns2 + ns5", "ns5 · nev"])
+        self.assertEqual([table.item(r, 2).text() for r in range(3)], ["8.1 GB", "40 MB", "1 kB"])
+
+    def test_a_click_anywhere_on_a_row_ticks_it(self):
+        self.assertFalse(self.load_selected.isEnabled())
+        self.dialog._table.cellClicked.emit(1, 2)
+        self.dialog._table.cellClicked.emit(2, 0)
+        self.assertEqual(self.dialog.checked(), ["b", "c"])
+        self.assertTrue(self.load_selected.isEnabled())
+        self.dialog._table.cellClicked.emit(1, 1)
+        self.dialog._table.cellClicked.emit(2, 0)
+        self.assertFalse(self.load_selected.isEnabled())
+
+    def test_load_selected_and_load_all(self):
+        self.dialog._table.cellClicked.emit(0, 0)
+        self.load_selected.click()
+        self.assertEqual(self.dialog.result(), self.dialog.DialogCode.Accepted)
+        self.assertEqual(self.dialog.selected(), ["a"])
+        self.load_all.click()
+        self.assertIsNone(self.dialog.selected())
 
 
 class TestProbeTableEditor(unittest.TestCase):

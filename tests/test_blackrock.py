@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests import remove_dir  # noqa: E402
 
-from blackrock_io import BlackrockReader, read_ccf
+from blackrock_io import BlackrockReader, list_recordings, read_ccf
 from blackrock_io.blackrock_reader import NEO_AVAILABLE
 from core.reader_factory import open_reader
 from models import StreamState
@@ -191,6 +191,67 @@ class TestBlackrockReader(unittest.TestCase):
 
         self.assertEqual(block.streams["ns5"].channel_labels, ["M1-a", "M1-b", "elec3"])
         self.assertEqual(len(block.metadata["ccf"]["channels"]), 2)
+
+
+@unittest.skipUnless(NEO_AVAILABLE, "neo not installed")
+class TestRecordingChoice(unittest.TestCase):
+    """A folder with several recordings: files sharing a name are one recording."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        counts = np.zeros((300, 2), dtype=np.int16)
+        write_nsx_23(self.tmp / "rec_a.ns5", [(0, counts)])
+        (self.tmp / "rec_a.ccf").write_text(CCF_XML)
+        (self.tmp / "rec_a.nev").write_bytes(b"x" * 10)
+        write_nsx_23(self.tmp / "rec_b.ns5", [(0, counts)])
+        write_nsx_23(self.tmp / "rec_b.ns2", [(0, counts[:10])], period=30)
+        (self.tmp / "rec_c.nev").write_bytes(b"x")  # no continuous data: not a recording
+        (self.tmp / "notes.txt").write_text("hi")
+
+    def tearDown(self):
+        remove_dir(self.tmp)
+
+    def test_list_groups_files_by_name(self):
+        recs = list_recordings(self.tmp)
+        self.assertEqual([r.name for r in recs], ["rec_a", "rec_b"])
+        a, b = recs
+        self.assertEqual(a.describe(), "ns5 · nev · ccf")
+        self.assertEqual(b.nsx, [2, 5])
+        self.assertEqual(b.describe(), "ns2 + ns5")
+        self.assertEqual(a.size_bytes, sum((self.tmp / f"rec_a{e}").stat().st_size for e in (".ns5", ".ccf", ".nev")))
+
+    def test_one_recording_loads_like_a_folder_of_one(self):
+        block = BlackrockReader().load_block(str(self.tmp), recordings=["rec_b"])
+        self.assertEqual(block.name, "rec_b")
+        self.assertEqual(sorted(block.streams), ["ns2", "ns5"])
+        # rec_a.ccf belongs to rec_a: rec_b keeps its own header labels
+        self.assertEqual(block.streams["ns5"].channel_labels, ["elec1", "elec2"])
+        self.assertEqual(block.metadata["recordings"], ["rec_b"])
+
+    def test_several_recordings_keep_their_own_labels(self):
+        block = BlackrockReader().load_block(str(self.tmp), recordings=["rec_a", "rec_b"])
+        self.assertEqual(block.name, self.tmp.name)
+        self.assertEqual(sorted(block.streams), ["rec_a.ns5", "rec_b.ns2", "rec_b.ns5"])
+        self.assertEqual(block.streams["rec_a.ns5"].channel_labels, ["M1-a", "M1-b"])
+        self.assertEqual(block.streams["rec_b.ns5"].channel_labels, ["elec1", "elec2"])
+
+    def test_default_loads_all(self):
+        block = BlackrockReader().load_block(str(self.tmp))
+        self.assertEqual(len(block.streams), 3)
+        self.assertIsNone(block.metadata["recordings"])
+
+    def test_a_name_without_nsx_fails(self):
+        with self.assertRaises(ValueError) as cm:
+            BlackrockReader().load_block(str(self.tmp), recordings=["rec_c"])
+        self.assertIn("rec_c", str(cm.exception))
+
+    def test_a_ccf_named_after_no_recording_is_used_when_it_is_the_only_one(self):
+        (self.tmp / "settings.ccf").write_text(CCF_XML)
+        block = BlackrockReader().load_block(str(self.tmp), recordings=["rec_b"])
+        self.assertEqual(block.streams["ns5"].channel_labels, ["M1-a", "M1-b"])
+        (self.tmp / "other.ccf").write_text(CCF_XML)  # two candidates: neither is used
+        block = BlackrockReader().load_block(str(self.tmp), recordings=["rec_b"])
+        self.assertEqual(block.streams["ns5"].channel_labels, ["elec1", "elec2"])
 
 
 class TestCcfReader(unittest.TestCase):

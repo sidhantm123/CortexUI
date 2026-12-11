@@ -47,6 +47,7 @@ from core.workers import (
     ExportWorker,
     SpikeDetectWorker,
 )
+from blackrock_io import BlackrockReader, list_recordings
 from models import StreamState, ChannelMode, NUMBER_BY_ELECTRODE, NUMBER_BY_CHANNEL
 from dsp import decimate_for_display
 from dsp.blanking import basic_result, blank_spans
@@ -54,6 +55,7 @@ from dsp.metrics import compute_vrms
 from dsp.spikes import robust_sigma, NEGATIVE, POSITIVE, BOTH
 from models.blanking import ADVANCED
 from models.filter_config import FilterType
+from tdt_io import TDTReader
 from version import APP_NAME, APP_URL, APP_VERSION
 
 from .stream_panel import StreamPanel
@@ -67,6 +69,7 @@ from .analog_panel import AnalogPanel
 from .blanking_panel import BlankingPanel
 from .spike_panel import SpikePanel
 from .raster_plot import RasterPlot
+from .recording_chooser import RecordingChooserDialog
 from .plot_widget import format_volts
 from .help_text import tooltip
 from .theme import MODALITY_COLORS, set_role, set_primary, progress_dialog
@@ -325,6 +328,11 @@ class MainWindow(QMainWindow):
         open_action.setShortcut("Ctrl+O")
         open_action.triggered.connect(self._on_open_folder)
         file_menu.addAction(open_action)
+
+        open_file_action = QAction("Open Recording File...", self)
+        open_file_action.setShortcut("Ctrl+Shift+O")
+        open_file_action.triggered.connect(self._on_open_file)
+        file_menu.addAction(open_file_action)
 
         file_menu.addSeparator()
 
@@ -758,10 +766,64 @@ class MainWindow(QMainWindow):
         if folder:
             self._load_block(folder)
 
-    def _load_block(self, folder_path: str):
-        """Load a TDT or Blackrock recording from folder."""
+    # Files that open a recording: any Blackrock file opens the recording of that name, any TDT
+    # file its block (the folder)
+    BLACKROCK_FILES = BlackrockReader.NSX_EXTENSIONS | {".nev", ".ccf"}
+    RECORDING_FILE_FILTER = (
+        "Recording files (" + " ".join(f"*{e}" for e in sorted(BLACKROCK_FILES | TDTReader.TDT_EXTENSIONS))
+        + ");;All files (*)"
+    )
+
+    def _on_open_file(self):
+        """Open one recording by any of its files (e.g. its .ns5): the folder's other recordings stay closed."""
+        path, _ = QFileDialog.getOpenFileName(self, "Select a Recording File", "", self.RECORDING_FILE_FILTER)
+        if path:
+            self.open_path(path)
+
+    def open_path(self, path: str):
+        """A recording folder, or a recording file (opens just that recording)."""
+        if os.path.isdir(path):
+            self._load_block(path)
+            return
+        suffix = Path(path).suffix.lower()
+        if suffix in self.BLACKROCK_FILES:
+            self._load_block(os.path.dirname(path), recordings=[Path(path).stem])
+        elif suffix in TDTReader.TDT_EXTENSIONS:
+            self._load_block(os.path.dirname(path))
+        else:
+            QMessageBox.warning(
+                self, "Not a Recording File",
+                f"{os.path.basename(path)} is not a recording file. Choose a Blackrock file "
+                "(.ns1-.ns6, .nev, .ccf) or a file of a TDT block (.tev, .tsq, ...), or open the folder.",
+            )
+
+    def _choose_recordings(self, folder_path: str):
+        """
+        For a Blackrock folder that holds several recordings, ask which to load.
+        Returns (go ahead, recordings): recordings None = all of them.
+        """
+        try:
+            recordings = list_recordings(folder_path) if BlackrockReader.is_blackrock_folder(folder_path) else []
+        except OSError:
+            recordings = []  # the load reports the problem
+        if len(recordings) < 2:
+            return True, None
+        dialog = RecordingChooserDialog(recordings, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return False, None
+        return True, dialog.selected()
+
+    def _load_block(self, folder_path: str, recordings=None, ask: bool = True):
+        """
+        Load a TDT or Blackrock recording from folder: the named Blackrock recordings in it (files
+        sharing a name), or else, when it holds several and ask is set, the ones the user picks.
+        """
         if not self._export_may_stop("open the recording"):
             return
+        if recordings is None and ask:
+            go, recordings = self._choose_recordings(folder_path)
+            if not go:
+                return
         self._stop_jobs()
 
         # Show progress
@@ -770,7 +832,7 @@ class MainWindow(QMainWindow):
         QApplication.processEvents()
 
         try:
-            block = self._app_state.load_block(folder_path)
+            block = self._app_state.load_block(folder_path, recordings=recordings)
 
             # Update UI
             self._stream_panel.set_block(block)
@@ -2470,7 +2532,7 @@ class MainWindow(QMainWindow):
             urls = event.mimeData().urls()
             if urls and urls[0].isLocalFile():
                 path = urls[0].toLocalFile()
-                if os.path.isdir(path):
+                if os.path.exists(path):
                     event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
@@ -2478,8 +2540,8 @@ class MainWindow(QMainWindow):
         urls = event.mimeData().urls()
         if urls:
             path = urls[0].toLocalFile()
-            if os.path.isdir(path):
-                self._load_block(path)
+            if os.path.exists(path):
+                self.open_path(path)
 
     def closeEvent(self, event):
         """Stop every background job, wait for them, then close the reader."""

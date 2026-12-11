@@ -63,12 +63,14 @@ class AppState:
     _on_stream_changed: List[Callable] = field(default_factory=list)
     _on_state_updated: List[Callable] = field(default_factory=list)
 
-    def load_block(self, folder_path: str) -> RecordingBlock:
+    def load_block(self, folder_path: str, recordings: Optional[List[str]] = None) -> RecordingBlock:
         """
         Load a recording (TDT or Blackrock) from folder.
 
         Args:
             folder_path: Path to recording folder
+            recordings: Blackrock only: the names of the recordings in the folder to load
+                (files sharing a name); None loads them all
 
         Returns:
             RecordingBlock with metadata
@@ -79,7 +81,11 @@ class AppState:
         # Open the new recording first, with the reader that matches the folder's format:
         # if that fails, nothing has changed
         reader = open_reader(folder_path)
-        block = reader.load_block(folder_path)  # indexes only: no reader keeps the samples
+        # indexes only: no reader keeps the samples
+        if recordings is None:
+            block = reader.load_block(folder_path)
+        else:
+            block = reader.load_block(folder_path, recordings=recordings)
 
         # The probe is loaded independently of the recording (the probe map keeps showing it)
         probe = self.probe
@@ -319,6 +325,7 @@ class AppState:
 
         session = {
             "block_path": self.block.path,
+            "recordings": (self.block.metadata or {}).get("recordings"),  # None: the whole folder
             "current_stream": self.current_stream,
             "probe": self.probe.to_probeinterface_dict() if self.probe else None,
             "probe_index_base": 0,  # device_channel_indices as probeinterface: 0-based (older sessions: 1)
@@ -407,7 +414,7 @@ class AppState:
             except Exception as e:
                 messages.append(f"The saved probe geometry could not be read ({e}); it was not restored.")
 
-        self.load_block(block_path)
+        self.load_block(block_path, recordings=session.get("recordings"))
         self.load_messages = messages
 
         # Restore stream states
