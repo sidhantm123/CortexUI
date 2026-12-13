@@ -82,7 +82,7 @@ class TestLoadData(unittest.TestCase):
             dialog.selectFile(target)
             dialog.accept()
             self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
-            self.assertEqual(dialog.selectedFiles(), [target])
+            self.assertEqual([os.path.normpath(f) for f in dialog.selectedFiles()], [target])  # Qt: "/" on Windows
 
     def test_macos_uses_the_native_panel_for_files_and_folders(self):
         from unittest import mock

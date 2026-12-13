@@ -42,4 +42,4 @@ def choose_file_or_folder(parent, start: str, name_filter: str) -> str:
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return ""
     files = dialog.selectedFiles()
-    return files[0] if files else ""
+    return os.path.normpath(files[0]) if files else ""  # Qt gives "/" separators on Windows too
