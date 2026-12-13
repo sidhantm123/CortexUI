@@ -135,6 +135,10 @@ def run_smoke_test(app, window, folder: str) -> int:
             if not ssl_context().cert_store_stats()["x509_ca"]:  # certifi missing from the build
                 fail("no root certificates: Check for Updates could not reach GitHub")
                 return
+            from ui.recording_chooser import available_memory
+            if available_memory() is None:  # psutil missing from the build
+                fail("free memory unknown: the warning before opening many recordings would never show")
+                return
             finish(0, f"smoke test ok: {block.name}, streams {', '.join(block.streams)}, "
                       f"{state.num_channels} channels at {state.sample_rate:g} Hz")
         elif time.monotonic() - started > SMOKE_TEST_TIMEOUT_S:

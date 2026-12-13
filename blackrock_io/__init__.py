@@ -1,4 +1,4 @@
-from .blackrock_reader import BlackrockReader, RecordingFiles, list_recordings
+from .blackrock_reader import BlackrockReader, OpenCost, RecordingFiles, list_recordings, open_cost
 from .ccf_reader import read_ccf
 
-__all__ = ["BlackrockReader", "RecordingFiles", "list_recordings", "read_ccf"]
+__all__ = ["BlackrockReader", "OpenCost", "RecordingFiles", "list_recordings", "open_cost", "read_ccf"]

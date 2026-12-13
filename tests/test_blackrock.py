@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests import remove_dir  # noqa: E402
 
-from blackrock_io import BlackrockReader, list_recordings, read_ccf
+from blackrock_io import BlackrockReader, list_recordings, open_cost, read_ccf
+from blackrock_io.blackrock_reader import OPEN_BYTES_PER_RECORDING, PTP_BYTES_PER_SAMPLE, ptp_samples
 from blackrock_io.blackrock_reader import NEO_AVAILABLE
 from core.reader_factory import open_reader
 from models import StreamState
@@ -24,7 +25,33 @@ def write_nsx_23(path, data_blocks, period=1, labels=None, units=None):
     data_blocks: list of (timestamp, int16 array of shape (n_samples, n_channels)).
     Channels are scaled so 1 count = 0.25 units (digital ±1000 -> analog ±250).
     """
-    n_ch = data_blocks[0][1].shape[1]
+    with open(path, "wb") as f:
+        f.write(_nsx_headers(data_blocks[0][1].shape[1], period, labels, units))
+        for timestamp, samples in data_blocks:
+            header = np.zeros(1, dtype=[("flag", "u1"), ("ts", "<u4"), ("n", "<u4")])
+            header["flag"], header["ts"], header["n"] = 1, timestamp, samples.shape[0]
+            f.write(header.tobytes())
+            f.write(samples.astype("<i2").tobytes())
+
+
+def write_nsx_30_ptp(path, samples, period=1, labels=None, units=None):
+    """
+    Write a minimal NSx file spec 3.0 with PTP timestamps (Gemini): one packet per sample, each
+    with its own nanosecond timestamp. samples: int16 (n_samples, n_channels), no gaps.
+    """
+    n, n_ch = samples.shape
+    packets = np.zeros(n, dtype=[("reserved", "u1"), ("ts", "<u8"), ("n", "<u4"), ("samples", "<i2", (n_ch,))])
+    packets["ts"] = np.arange(n, dtype=np.uint64) * np.uint64(1_000_000_000 * period // 30000)
+    packets["n"] = 1
+    packets["samples"] = samples
+    with open(path, "wb") as f:
+        f.write(_nsx_headers(n_ch, period, labels, units, file_id=b"BRSMPGRP", version=(3, 0),
+                             timestamp_resolution=1_000_000_000))
+        f.write(packets.tobytes())
+
+
+def _nsx_headers(n_ch, period=1, labels=None, units=None, file_id=b"NEURALCD", version=(2, 3),
+                 timestamp_resolution=30000) -> bytes:
     labels = labels or [f"elec{i + 1}" for i in range(n_ch)]
     units = units or ["uV"] * n_ch
 
@@ -43,12 +70,12 @@ def write_nsx_23(path, data_blocks, period=1, labels=None, units=None):
         ("hi_freq_corner", "<u4"), ("hi_freq_order", "<u4"), ("hi_freq_type", "<u2"),
         ("lo_freq_corner", "<u4"), ("lo_freq_order", "<u4"), ("lo_freq_type", "<u2"),
     ])
-    basic["file_id"] = b"NEURALCD"
-    basic["ver_major"], basic["ver_minor"] = 2, 3
+    basic["file_id"] = file_id
+    basic["ver_major"], basic["ver_minor"] = version
     basic["bytes_in_headers"] = basic.itemsize + ext.itemsize * n_ch
     basic["label"] = b"test"
     basic["period"] = period
-    basic["timestamp_resolution"] = 30000
+    basic["timestamp_resolution"] = timestamp_resolution
     basic["channel_count"] = n_ch
 
     ext["type"] = b"CC"
@@ -57,15 +84,7 @@ def write_nsx_23(path, data_blocks, period=1, labels=None, units=None):
     ext["min_digital_val"], ext["max_digital_val"] = -1000, 1000
     ext["min_analog_val"], ext["max_analog_val"] = -250, 250
     ext["units"] = [u.encode() for u in units]
-
-    with open(path, "wb") as f:
-        f.write(basic.tobytes())
-        f.write(ext.tobytes())
-        for timestamp, samples in data_blocks:
-            header = np.zeros(1, dtype=[("flag", "u1"), ("ts", "<u4"), ("n", "<u4")])
-            header["flag"], header["ts"], header["n"] = 1, timestamp, samples.shape[0]
-            f.write(header.tobytes())
-            f.write(samples.astype("<i2").tobytes())
+    return basic.tobytes() + ext.tobytes()
 
 
 CCF_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -252,6 +271,42 @@ class TestRecordingChoice(unittest.TestCase):
         (self.tmp / "other.ccf").write_text(CCF_XML)  # two candidates: neither is used
         block = BlackrockReader().load_block(str(self.tmp), recordings=["rec_b"])
         self.assertEqual(block.streams["ns5"].channel_labels, ["elec1", "elec2"])
+
+
+@unittest.skipUnless(NEO_AVAILABLE, "neo not installed")
+class TestOpenCost(unittest.TestCase):
+    """Files with a timestamp per sample (spec 3.0 PTP) are read in full when opened; others aren't."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.counts = np.random.default_rng(0).integers(-1000, 1000, size=(3000, 4), dtype=np.int16)
+        write_nsx_30_ptp(self.tmp / "gemini.ns5", self.counts)
+        write_nsx_23(self.tmp / "classic.ns5", [(0, self.counts)])
+
+    def tearDown(self):
+        remove_dir(self.tmp)
+
+    def test_ptp_file_reads_like_any_other(self):
+        reader = BlackrockReader()
+        block = reader.load_block(str(self.tmp), recordings=["gemini"])
+        self.assertEqual(block.streams["ns5"].num_samples, 3000)
+        data, _ = reader.get_stream_data("ns5", [2], 0.0, 0.05)
+        np.testing.assert_allclose(data[0], self.counts[:1500, 2] * 0.25e-6)
+
+    def test_samples_from_the_header(self):
+        self.assertEqual(ptp_samples(self.tmp / "gemini.ns5"), 3000)
+        self.assertEqual(ptp_samples(self.tmp / "classic.ns5"), 0)
+        self.assertEqual(ptp_samples(self.tmp / "missing.ns5"), 0)
+
+    def test_cost(self):
+        recs = {r.name: r for r in list_recordings(self.tmp)}
+        classic = open_cost([recs["classic"]])
+        self.assertEqual((classic.memory_bytes, classic.read_bytes, classic.n_timestamped),
+                         (OPEN_BYTES_PER_RECORDING, 0, 0))
+        both = open_cost([recs["classic"], recs["gemini"]])
+        self.assertEqual(both.memory_bytes, 2 * OPEN_BYTES_PER_RECORDING + 3000 * PTP_BYTES_PER_SAMPLE)
+        self.assertEqual(both.read_bytes, (self.tmp / "gemini.ns5").stat().st_size)
+        self.assertEqual(both.n_timestamped, 1)
 
 
 class TestCcfReader(unittest.TestCase):

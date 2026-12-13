@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 7: one File → Load Data… for a folder or a file (§1 item 47) |
+| Last commit | Step 8: warn before opening too much (§1 item 48) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 236 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Step 8: warn before opening more recordings than this computer can take; then PR #12 is ready again |
+| Tests | 241 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | PR #12 (items 41–48) ready; the user merges. A 1.2.0 release only when asked |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -110,10 +110,8 @@ delete details that the code or git history already records.
 42. Dialogs open at the last folder (user request): QSettings `last_recording_dir` (set by every successful load,
     sessions too) and `last_session_dir`; Load Data starts at the recording's parent (`main_window.start_dir`:
     nearest existing folder, else the system default).
-43. Basic blanking's Apply right under its settings (user request): a `QTabWidget` is as tall as its tallest page
-    (`sizeHint`, `minimumSizeHint` and `heightForWidth` all take the max; size-policy tricks don't help), so
-    `blanking_panel._CurrentPageTabs` answers for the current page; in Basic the tabs don't stretch and a trailing
-    stretch takes the spare height. Advanced unchanged.
+43. Basic blanking's Apply right under its settings: a `QTabWidget` is as tall as its tallest page (`sizeHint`,
+    `minimumSizeHint`, `heightForWidth`), so `blanking_panel._CurrentPageTabs` answers for the current page.
 44. Zero fill (user request): `models.blanking.ZERO`, `_fill_gap` sets 0 V. The fill choice (`settings.interpolation`)
     was already used by Basic but shown only in Advanced (Basic's note said "linear"): one **Fill: Linear | Cubic |
     Zero** row below the mode tabs now serves both. Help text warns that Zero on unfiltered data with an offset
@@ -121,16 +119,21 @@ delete details that the code or git history already records.
 45. Y-axis right-click range in the axis' units (user request): pyqtgraph's ViewBox menu showed/took volts while the
     axis shows µV/mV (`left_scale` relabels ticks only). `plot_widget.ScaledViewBoxMenu` (made by `TimeZoomViewBox`)
     scales the y fields; `set_y_display_scale(1e6, "µV")` (Time Series) / `(1e3, "mV")` (analog); "Y axis (µV)".
-46. Fix (user report): **the threshold line sometimes didn't show on the Spike tab.** Reproduced on REF (0.25 s
-    view at ~206 s: line −43.0 µV, y range −40.3…41.9 µV): the lines are `ignoreBounds` and y auto-fits the data, so
-    with no sample beyond k·σ (k 4.75; short/quiet views) the line sat just outside. `TimeZoomViewBox.set_y_include`
-    (`childrenBounds` adds the levels), set by `set_threshold_lines`. Outside Single mode the panel says why there
-    is no line.
-47. **File → Load Data…** (⌘O; user request after testing PR #12: one entry, not Open Folder + Open File) picks a
-    folder or a file (`ui/load_dialog.py`). macOS: the native panel with `FileMode.AnyFile` (checked through the ObjC
-    runtime: `canChooseFiles` and `canChooseDirectories` both on; `Directory` mode allows folders only). Windows/
-    Linux natives can't pick both: Qt's own dialog in `Directory` mode with files shown, whose `accept()` takes a
-    file too. Empty-plot and left-panel hints say "Load Data".
+46. Fix: **the threshold line sometimes didn't show** (REF, 0.25 s view: line −43 µV, y range −40…42 µV): lines are
+    `ignoreBounds` and y fits the data, so `TimeZoomViewBox.set_y_include` adds their levels to the auto-fit.
+47. **File → Load Data…** (⌘O) picks a folder or a file (`ui/load_dialog.py`). macOS: native panel with
+    `FileMode.AnyFile` (checked via the ObjC runtime: `canChooseFiles` + `canChooseDirectories`); Windows/Linux
+    natives can't pick both, so Qt's own dialog in `Directory` mode whose `accept()` also takes a file.
+48. Warn before opening too much (user request: keep Load All, warn when the choice is too much for the laptop).
+    **Measured** (neo 0.14.5; tracemalloc, warm cache): opening reads no samples, so a recording keeps ~1.5 MB
+    whatever its size (REF 7.9 GB: 0.24 s); 2.3 ×4: 3 MB peak. **3.0 PTP files** (timestamp per sample,
+    `timestamp_resolution` 1e9; synthetic `write_nsx_30_ptp`, read back exactly by neo) are read in full (neo checks
+    every packet) and peak at ~17 B/sample (6.5 M samples: 111 MB), freed before the next file: 4 in a row peak
+    112 MB. So `blackrock_io.open_cost` = 2 MB × recordings + 20 B × the largest PTP file's samples (header:
+    `ptp_samples`), plus the PTP bytes to read. The chooser warns (**Load Anyway** / **Go Back**, ticks kept) when
+    that memory > 0.8 × free memory now (`psutil.virtual_memory().available`; the plot buffers come after
+    opening) or more than 20 GB must be read. The smoke test fails if free memory can't be read (psutil not
+    bundled).
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
@@ -468,7 +471,8 @@ write it, the code or the date in tracked files, commit messages, PR texts or sc
   (REF 20 s × 136 ch: 0.9 vs 1.3 s), tests 14 vs 20 s.
 - **Venv:** `.venv/` inside the repo (untracked). **Run:** `.venv/bin/python main.py`.
 - **Requirements:**
-  - `requirements.txt` pins PySide6 6.10, pyqtgraph 0.14, neo 0.14.5, scipy, numpy and tdt.
+  - `requirements.txt` pins PySide6 6.10, pyqtgraph 0.14, neo 0.14.5, scipy, numpy, tdt, certifi (update check)
+    and psutil (free memory for the chooser's warning).
   - `h5py` is installed in the venv but not required.
 - **Headless UI checks:** `QT_QPA_PLATFORM=offscreen`, then `w.grab().save(...)` for screenshots.
 - **GitHub CLI:** `gh` is logged in as `sidhantm123` (scopes `repo`, `workflow`). Use it for PRs (`gh pr create`),

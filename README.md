@@ -40,7 +40,7 @@ Get the latest version from **[Releases](https://github.com/sidhantm123/CortexUI
 ## Supported data
 
 Load a recording with **File → Load Data…** (⌘O / Ctrl+O), drag-and-drop, or `python main.py /path/to/folder-or-file`; the format is detected automatically. Choose either:
-- **a folder:** a folder with one recording loads at once. When a Blackrock folder holds several (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**.
+- **a folder:** a folder with one recording loads at once. When a Blackrock folder holds several (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**. If the choice may be too much for this computer, you are asked first (**Load Anyway** / **Go Back**). Opening reads no samples, so it costs little memory, except for files with a timestamp per sample (newer Blackrock Gemini systems): those are read in full first and need about 20 bytes per sample meanwhile.
 - **a file** (e.g. a `.ns5`): that recording loads, with the other files that share its name (its other `.nsX`, its `.ccf`); the folder's other recordings stay closed.
 
 The dialog starts where your last recording was, also after a restart (session dialogs: where your last session was).

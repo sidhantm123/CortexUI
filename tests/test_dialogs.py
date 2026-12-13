@@ -157,6 +157,40 @@ class TestRecordingChooser(unittest.TestCase):
         self.dialog._table.cellClicked.emit(2, 0)
         self.assertFalse(self.load_selected.isEnabled())
 
+    def test_warning_rule(self):
+        from blackrock_io import OpenCost
+        from ui.recording_chooser import open_warning
+        small = OpenCost(memory_bytes=20_000_000, read_bytes=0, n_timestamped=0)
+        self.assertEqual(open_warning(10, small, available=2_000_000_000), "")
+        self.assertEqual(open_warning(10, small, available=None), "")  # unknown: no memory warning
+        big = OpenCost(memory_bytes=3_000_000_000, read_bytes=0, n_timestamped=1)
+        text = open_warning(2, big, available=2_500_000_000)
+        self.assertIn("these 2 recordings", text)
+        self.assertIn("3.0 GB of memory", text)
+        self.assertIn("2.5 GB free", text)
+        slow = OpenCost(memory_bytes=50_000_000, read_bytes=96_000_000_000, n_timestamped=12)
+        text = open_warning(12, slow, available=8_000_000_000)
+        self.assertIn("12 of them store a timestamp", text)
+        self.assertIn("96.0 GB", text)
+        self.assertNotIn("of memory", text)
+
+    def test_go_back_keeps_the_ticks_and_load_anyway_loads(self):
+        from unittest import mock
+        import ui.recording_chooser as rc
+        asked = []
+        self.dialog._table.cellClicked.emit(0, 0)
+        with mock.patch.object(rc, "available_memory", return_value=1_000_000), \
+                mock.patch.object(rc.RecordingChooserDialog, "_confirm", side_effect=lambda w: asked.append(w) or False):
+            self.load_selected.click()
+        self.assertEqual(len(asked), 1)
+        self.assertNotEqual(self.dialog.result(), self.dialog.DialogCode.Accepted)
+        self.assertEqual(self.dialog.checked(), ["a"])
+        with mock.patch.object(rc, "available_memory", return_value=1_000_000), \
+                mock.patch.object(rc.RecordingChooserDialog, "_confirm", return_value=True):
+            self.load_all.click()
+        self.assertEqual(self.dialog.result(), self.dialog.DialogCode.Accepted)
+        self.assertIsNone(self.dialog.selected())
+
     def test_load_selected_and_load_all(self):
         self.dialog._table.cellClicked.emit(0, 0)
         self.load_selected.click()

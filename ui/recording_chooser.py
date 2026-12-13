@@ -8,13 +8,50 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
 )
 
-from blackrock_io import RecordingFiles
+from blackrock_io import OpenCost, RecordingFiles, open_cost
 from .theme import set_primary, set_role
+
+# Warn when opening needs more than this share of the memory free right now. Only opening counts:
+# the plot buffers are read after it, and a recording keeps ~1.5 MB once open (open_cost)
+MEMORY_SHARE = 0.8
+# Files with a timestamp per sample are read in full before they open: warn above this much
+READ_WARN_BYTES = 20_000_000_000
+
+
+def available_memory() -> Optional[int]:
+    """Memory free for this app right now (bytes), or None if the system won't say."""
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except Exception:
+        return None
+
+
+def open_warning(n: int, cost: OpenCost, available: Optional[int]) -> str:
+    """Why opening n recordings may be too much for this computer, or "" when it isn't."""
+    problems = []
+    if available is not None and cost.memory_bytes > MEMORY_SHARE * available:
+        problems.append(
+            f"Opening them needs about {format_size(cost.memory_bytes)} of memory, and this computer has "
+            f"about {format_size(available)} free right now."
+        )
+    if cost.read_bytes > READ_WARN_BYTES:
+        problems.append(
+            f"{cost.n_timestamped} of them store a timestamp with every sample, so their files are read in "
+            f"full before they open: {format_size(cost.read_bytes)}. That can take minutes, longer from an "
+            "external or network drive."
+        )
+    if not problems:
+        return ""
+    which = "this recording" if n == 1 else f"these {n} recordings"
+    return (f"Loading {which} may be too much for this computer.\n\n" + "\n\n".join(problems)
+            + "\n\nCortexUI may become very slow or close.")
 
 
 def format_size(n_bytes: int) -> str:
@@ -27,7 +64,8 @@ class RecordingChooserDialog(QDialog):
     """
     One row per recording (files that differ only in extension are one recording). A click
     anywhere on a row ticks or unticks it. After exec(): selected() is None for Load All, else
-    the names ticked.
+    the names ticked. A choice that may be too much for this computer (open_warning) asks first;
+    Go Back returns here with the ticks kept.
     """
 
     def __init__(self, recordings: List[RecordingFiles], parent=None):
@@ -70,18 +108,18 @@ class RecordingChooserDialog(QDialog):
         self._table.cellClicked.connect(self._toggle)
         layout.addWidget(self._table, 1)
 
-        note = QLabel("Loading many large recordings at once takes longer and uses more memory.")
+        note = QLabel("You are warned first if your choice may be too much for this computer.")
         note.setWordWrap(True)
         set_role(note, "secondary")
         layout.addWidget(note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self._load_selected_btn = buttons.addButton("Load Selected", QDialogButtonBox.ButtonRole.AcceptRole)
+        self._load_selected_btn = buttons.addButton("Load Selected", QDialogButtonBox.ButtonRole.ActionRole)
         set_primary(self._load_selected_btn)
         self._load_selected_btn.setDefault(True)
+        self._load_selected_btn.clicked.connect(lambda: self._load(load_all=False))
         load_all = buttons.addButton("Load All", QDialogButtonBox.ButtonRole.ActionRole)
-        load_all.clicked.connect(self._choose_all)
-        buttons.accepted.connect(self.accept)
+        load_all.clicked.connect(lambda: self._load(load_all=True))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self._update_buttons()
@@ -92,9 +130,22 @@ class RecordingChooserDialog(QDialog):
         item.setCheckState(Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked)
         self._update_buttons()
 
-    def _choose_all(self):
-        self._load_all = True
+    def _load(self, load_all: bool):
+        names = set(self.checked())
+        chosen = self._recordings if load_all else [r for r in self._recordings if r.name in names]
+        warning = open_warning(len(chosen), open_cost(chosen), available_memory())
+        if warning and not self._confirm(warning):
+            return  # Go Back: the ticks stay
+        self._load_all = load_all
         self.accept()
+
+    def _confirm(self, warning: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Warning, "Large Selection", warning, parent=self)
+        load = box.addButton("Load Anyway", QMessageBox.ButtonRole.AcceptRole)
+        back = box.addButton("Go Back", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(back)
+        box.exec()
+        return box.clickedButton() is load
 
     def _update_buttons(self):
         self._load_selected_btn.setEnabled(bool(self.checked()))

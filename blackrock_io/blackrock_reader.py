@@ -1,4 +1,6 @@
 """Blackrock (.nsX) file reading with windowed loading support."""
+import os
+import struct
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +29,15 @@ GAP_TOLERANCE_MS = 1.0
 NSX_EXTENSIONS = {f".ns{i}" for i in range(1, 7)}
 
 
+# What opening a recording costs (neo 0.14.5, measured on REF and synthetic files; CLAUDE.md §1
+# item 48). Samples are never read at open, so a recording keeps ~1.5 MB once open, whatever its
+# size. Files with a timestamp per sample (spec 3.0 PTP, Gemini systems) are read in full while
+# opening and need ~17 bytes per sample meanwhile; that is freed before the next file opens, so the
+# largest such file sets the peak.
+OPEN_BYTES_PER_RECORDING = 2_000_000
+PTP_BYTES_PER_SAMPLE = 20
+
+
 @dataclass
 class RecordingFiles:
     """One recording in a folder: the files that share its name (x.ns5, x.ns2, x.nev, x.ccf)."""
@@ -36,6 +47,7 @@ class RecordingFiles:
     has_nev: bool
     has_ccf: bool
     size_bytes: int  # all of its files
+    folder: str = ""
 
     def describe(self) -> str:
         """'ns2 + ns5 · nev · ccf'"""
@@ -61,9 +73,56 @@ def list_recordings(folder_path) -> List[RecordingFiles]:
             continue
         suffixes = {f.suffix.lower() for f in files}
         recordings.append(RecordingFiles(
-            name, nsx, ".nev" in suffixes, ".ccf" in suffixes, sum(f.stat().st_size for f in files)
+            name, nsx, ".nev" in suffixes, ".ccf" in suffixes, sum(f.stat().st_size for f in files),
+            str(folder_path),
         ))
     return recordings
+
+
+@dataclass
+class OpenCost:
+    """What opening some recordings takes: memory at the peak, and bytes read from disk first."""
+
+    memory_bytes: int
+    read_bytes: int  # files with a timestamp per sample, read in full
+    n_timestamped: int  # recordings with such a file
+
+
+def ptp_samples(path) -> int:
+    """
+    Samples in an .nsX file with a timestamp per sample (spec 3.0 PTP: nanosecond timestamp
+    resolution, one packet per sample), else 0. From its first 314 bytes: bytes_in_headers @10,
+    timestamp_resolution @290, channel_count @310 (as neo tells PTP files apart).
+    """
+    try:
+        with open(path, "rb") as f:
+            head = f.read(314)
+        size = os.path.getsize(path)
+    except OSError:
+        return 0
+    if len(head) < 314 or head[:8] not in (b"NEURALCD", b"BRSMPGRP"):
+        return 0
+    header_bytes, = struct.unpack_from("<I", head, 10)
+    resolution, = struct.unpack_from("<I", head, 290)
+    channels, = struct.unpack_from("<I", head, 310)
+    if resolution != 1_000_000_000:
+        return 0
+    return max(0, size - header_bytes) // (13 + 2 * channels)  # reserved u1, timestamp u8, count u4, samples
+
+
+def open_cost(recordings: Sequence[RecordingFiles]) -> OpenCost:
+    """What opening these recordings (one after another, as load_block does) takes."""
+    peak, read, timestamped = 0, 0, 0
+    for rec in recordings:
+        paths = [Path(rec.folder) / f"{rec.name}.ns{nb}" for nb in rec.nsx]
+        samples = [ptp_samples(p) for p in paths]
+        if any(samples):
+            timestamped += 1
+        for path, n in zip(paths, samples):
+            if n:
+                peak = max(peak, n * PTP_BYTES_PER_SAMPLE)
+                read += path.stat().st_size
+    return OpenCost(OPEN_BYTES_PER_RECORDING * len(recordings) + peak, read, timestamped)
 
 
 # Direct reads go through the file in blocks of about this many bytes (all channels of a
