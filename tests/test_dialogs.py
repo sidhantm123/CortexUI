@@ -60,6 +60,59 @@ class TestBlankingModeHeight(unittest.TestCase):
         self.assertTrue(page._fill_radios[ZERO].isChecked())
 
 
+class TestLoadData(unittest.TestCase):
+    """File → Load Data: one item, one dialog for a folder or a file."""
+
+    def test_qts_own_dialog_takes_a_file_or_a_folder(self):
+        import tempfile
+        from PySide6.QtWidgets import QDialog, QFileDialog
+        from tests import remove_dir
+        from ui.load_dialog import FileOrFolderDialog
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(remove_dir, tmp)
+        rec = os.path.join(tmp, "rec")
+        os.mkdir(rec)
+        ns5 = os.path.join(rec, "a.ns5")
+        open(ns5, "wb").close()
+        for target in (ns5, rec):
+            dialog = FileOrFolderDialog(None, "Load Data", os.path.dirname(target))
+            dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+            dialog.setFileMode(QFileDialog.FileMode.Directory)
+            dialog.setOption(QFileDialog.Option.ShowDirsOnly, False)
+            dialog.selectFile(target)
+            dialog.accept()
+            self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+            self.assertEqual(dialog.selectedFiles(), [target])
+
+    def test_macos_uses_the_native_panel_for_files_and_folders(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QFileDialog
+        from ui import load_dialog
+        with mock.patch.object(load_dialog.sys, "platform", "darwin"):
+            dialog = load_dialog.make_load_dialog(None, "", "")
+        self.assertEqual(dialog.fileMode(), QFileDialog.FileMode.AnyFile)  # Qt: canChooseFiles + canChooseDirectories
+        self.assertFalse(dialog.testOption(QFileDialog.Option.DontUseNativeDialog))
+        with mock.patch.object(load_dialog.sys, "platform", "win32"):
+            dialog = load_dialog.make_load_dialog(None, "", "")
+        self.assertIsInstance(dialog, load_dialog.FileOrFolderDialog)
+
+    def test_one_load_data_item(self):
+        import tempfile
+        from unittest import mock
+        from PySide6.QtCore import QSettings
+        import ui.main_window as mw
+        ini = os.path.join(tempfile.mkdtemp(), "settings.ini")
+        with mock.patch.object(mw, "QSettings", lambda *a: QSettings(ini, QSettings.Format.IniFormat)):
+            window = mw.MainWindow()
+        menus = window.menuBar().actions()  # keep the wrappers alive while reading them
+        items = menus[0].menu().actions()
+        texts = [a.text() for a in items if a.text()]
+        self.assertEqual(texts[0], "Load Data...")
+        self.assertFalse(any("Open Recording" in t for t in texts))
+        self.assertEqual(items[0].shortcut().toString(), "Ctrl+O")
+        window.close()
+
+
 class TestStartFolder(unittest.TestCase):
     """File dialogs open at the last recording's folder, or the nearest folder above it that exists."""
 

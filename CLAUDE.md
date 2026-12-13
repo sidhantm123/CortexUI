@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 6: threshold line kept in view (§1 item 46) |
+| Last commit | Step 7: one File → Load Data… for a folder or a file (§1 item 47) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 233 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | PR for steps 1–6 (items 41–46); the user merges. A 1.2.0 release only when asked |
+| Tests | 236 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Step 8: warn before opening more recordings than this computer can take; then PR #12 is ready again |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -103,13 +103,13 @@ delete details that the code or git history already records.
 41. Choose recordings (user request): a recording is the files sharing a name (`blackrock_io.list_recordings`; only
     names with a `.nsX`). A Blackrock folder with several asks (`ui/recording_chooser.py`: Load All / tick rows +
     Load Selected / Cancel = nothing changes); `load_block(..., recordings=[names])`, saved in sessions (`recordings`;
-    missing = all, as before). **File → Open Recording File…** (and dropping or passing a file) opens the recording
-    of that name (TDT file → its folder). Each recording now takes labels from its own `.ccf` (`find_ccf`: same name,
+    missing = all, as before). A file (Load Data, drop, command line: `open_path`) opens the recording of that name
+    (TDT file → its folder). Each recording now takes labels from its own `.ccf` (`find_ccf`: same name,
     else the only `.ccf` not named after another recording; before, all used the first recording's). `--smoke-test`
     loads all (`ask=False`). Table checkboxes are styled like `QCheckBox` (theme).
 42. Dialogs open at the last folder (user request): QSettings `last_recording_dir` (set by every successful load,
-    sessions too) and `last_session_dir`; Open Folder starts at the recording's parent, Open File inside it
-    (`main_window.start_dir`: nearest existing folder, else the system default).
+    sessions too) and `last_session_dir`; Load Data starts at the recording's parent (`main_window.start_dir`:
+    nearest existing folder, else the system default).
 43. Basic blanking's Apply right under its settings (user request): a `QTabWidget` is as tall as its tallest page
     (`sizeHint`, `minimumSizeHint` and `heightForWidth` all take the max; size-policy tricks don't help), so
     `blanking_panel._CurrentPageTabs` answers for the current page; in Basic the tabs don't stretch and a trailing
@@ -126,6 +126,11 @@ delete details that the code or git history already records.
     with no sample beyond k·σ (k 4.75; short/quiet views) the line sat just outside. `TimeZoomViewBox.set_y_include`
     (`childrenBounds` adds the levels), set by `set_threshold_lines`. Outside Single mode the panel says why there
     is no line.
+47. **File → Load Data…** (⌘O; user request after testing PR #12: one entry, not Open Folder + Open File) picks a
+    folder or a file (`ui/load_dialog.py`). macOS: the native panel with `FileMode.AnyFile` (checked through the ObjC
+    runtime: `canChooseFiles` and `canChooseDirectories` both on; `Directory` mode allows folders only). Windows/
+    Linux natives can't pick both: Qt's own dialog in `Directory` mode with files shown, whose `accept()` takes a
+    file too. Empty-plot and left-panel hints say "Load Data".
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

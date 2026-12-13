@@ -30,7 +30,7 @@ TIME_PLOT_HINT = (
 # A horizontal mouse-wheel notch (tilt wheel; no pixel delta) pans this many pixels
 _WHEEL_NOTCH_PAN_PX = 40
 
-EMPTY_RECORDING_HINT = "Open a recording folder (⌘O / Ctrl+O)\nor drop one on the window"
+EMPTY_RECORDING_HINT = "Load Data (⌘O / Ctrl+O)\nor drop a recording folder or file on the window"
 RMS_TOOLTIP = "RMS of the visible data, blanked samples excluded"
 MAX_RMS_CHIP_TRACES = 3  # overlay: more traces are listed in the tooltip only
 

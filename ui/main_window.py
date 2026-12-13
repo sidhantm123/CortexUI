@@ -70,6 +70,7 @@ from .blanking_panel import BlankingPanel
 from .spike_panel import SpikePanel
 from .raster_plot import RasterPlot
 from .recording_chooser import RecordingChooserDialog
+from .load_dialog import choose_file_or_folder
 from .plot_widget import format_volts
 from .help_text import tooltip
 from .theme import MODALITY_COLORS, set_role, set_primary, progress_dialog
@@ -341,15 +342,10 @@ class MainWindow(QMainWindow):
         # File menu
         file_menu = menubar.addMenu("File")
 
-        open_action = QAction("Open Recording Folder...", self)
-        open_action.setShortcut("Ctrl+O")
-        open_action.triggered.connect(self._on_open_folder)
-        file_menu.addAction(open_action)
-
-        open_file_action = QAction("Open Recording File...", self)
-        open_file_action.setShortcut("Ctrl+Shift+O")
-        open_file_action.triggered.connect(self._on_open_file)
-        file_menu.addAction(open_file_action)
+        load_action = QAction("Load Data...", self)
+        load_action.setShortcut("Ctrl+O")
+        load_action.triggered.connect(self._on_load_data)
+        file_menu.addAction(load_action)
 
         file_menu.addSeparator()
 
@@ -771,19 +767,6 @@ class MainWindow(QMainWindow):
         self._blanking_panel.remove_requested.connect(self._on_remove_blanking)
         self._blanking_panel.stale_changed.connect(self._update_plot_chips)
 
-    def _on_open_folder(self):
-        """Handle open folder action."""
-        # Opens where the last recording was, with that folder among its neighbours
-        folder = QFileDialog.getExistingDirectory(
-            self,
-            "Select TDT Block or Blackrock Recording Folder",
-            start_dir(self._settings.value("last_recording_dir", "", type=str), parent=True),
-            QFileDialog.Option.ShowDirsOnly,
-        )
-
-        if folder:
-            self._load_block(folder)
-
     # Files that open a recording: any Blackrock file opens the recording of that name, any TDT
     # file its block (the folder)
     BLACKROCK_FILES = BlackrockReader.NSX_EXTENSIONS | {".nev", ".ccf"}
@@ -792,10 +775,13 @@ class MainWindow(QMainWindow):
         + ");;All files (*)"
     )
 
-    def _on_open_file(self):
-        """Open one recording by any of its files (e.g. its .ns5): the folder's other recordings stay closed."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select a Recording File", start_dir(self._settings.value("last_recording_dir", "", type=str)),
+    def _on_load_data(self):
+        """
+        File → Load Data: one dialog for a recording folder or a recording file. It opens where the
+        last recording was, with that folder among its neighbours.
+        """
+        path = choose_file_or_folder(
+            self, start_dir(self._settings.value("last_recording_dir", "", type=str), parent=True),
             self.RECORDING_FILE_FILTER,
         )
         if path:

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from models.recording import RecordingBlock
 from .theme import ElidedLabel, set_role, mono_font, SIZE_BODY
 
-NO_BLOCK_HINT = "Open a folder (⌘O / Ctrl+O)\nor drop one on the window"
+NO_BLOCK_HINT = "Load Data (⌘O / Ctrl+O)\nor drop a recording folder\nor file on the window"  # narrow panel
 
 
 def format_duration(seconds: float) -> str:

@@ -39,7 +39,11 @@ Get the latest version from **[Releases](https://github.com/sidhantm123/CortexUI
 
 ## Supported data
 
-Open a recording folder via **File → Open Recording Folder…**, drag-and-drop, or `python main.py /path/to/folder`. The format is detected automatically. When a Blackrock folder holds several recordings (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**. To open one recording directly, use **File → Open Recording File…** and pick any of its files (e.g. its `.ns5`), or drop the file on the window. Both open dialogs start where your last recording was, also after a restart (session dialogs: where your last session was).
+Load a recording with **File → Load Data…** (⌘O / Ctrl+O), drag-and-drop, or `python main.py /path/to/folder-or-file`; the format is detected automatically. Choose either:
+- **a folder:** a folder with one recording loads at once. When a Blackrock folder holds several (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**.
+- **a file** (e.g. a `.ns5`): that recording loads, with the other files that share its name (its other `.nsX`, its `.ccf`); the folder's other recordings stay closed.
+
+The dialog starts where your last recording was, also after a restart (session dialogs: where your last session was).
 
 | System | Files | Notes |
 |---|---|---|
@@ -79,7 +83,7 @@ python packaging/make_icons.py                  # only when assets/logo.png chan
 
 **Every setting is explained:** hover it (the box or its label) for what it does and its default, or open **Help → Settings Guide** (F1 on Windows, ⌘? on macOS) for all of them by tab, with search.
 
-1. **Open** a recording folder (or drop it on the window). The left panel shows the block's name (hover for the full name and path), duration and stream count, and lists its streams with channel counts and sample rates; click a stream to display it. **View → Show Recording Panel** (⌘1 / Ctrl+1) hides or shows the panel. Messages (exports, detections, warnings) appear briefly at the bottom of the plots; click one to dismiss it.
+1. **Load Data**: a recording folder or file (or drop it on the window). The left panel shows the block's name (hover for the full name and path), duration and stream count, and lists its streams with channel counts and sample rates; click a stream to display it. **View → Show Recording Panel** (⌘1 / Ctrl+1) hides or shows the panel. Messages (exports, detections, warnings) appear briefly at the bottom of the plots; click one to dismiss it.
 2. **Numbering**: channels are numbered by **electrode** by default (the trailing number of each label, e.g. `elec1-10` → electrode 10), everywhere in the app. **View → Number Channels By → Channel** switches to recording order (Ch 1 = first channel in the file). If a recording's labels have no unique electrode numbers (e.g. TDT), channel numbers are used.
 3. **Channels tab**: choose single or overlay mode, set the view range and toggle scatter (dot) mode. The header above the plot names the electrode (e.g. `Elec 10 · Ch 125 · elec1-10`), shows chips for the applied blanking and filters (amber = out of date or bypassed; hover for details), and the **RMS** of the visible data per trace (blanked samples excluded).
 4. **Navigate**: scroll to zoom time, drag to pan; the amplitude axis always fits the visible data. **Ctrl/⌘ + scroll** zooms amplitude (e.g. to see small spikes next to an artifact); double-click fits it to the data again. On a **trackpad**, swipe sideways to pan and swipe up/down or pinch to zoom time. The view is at most **Max length** seconds long (Channels → View Range, default 20 s, remembered; with CAR/CMR memory limits it to about 12 s). Data around the view is loaded ahead of your panning in the background, so pans at up to about one screen per second stay smooth. Keys: **←/→** pan, **+/−** zoom, **↑/↓** next/previous electrode, **[ / ]** previous/next event (Help → Keyboard Shortcuts). Spin boxes and tables keep their own arrow keys while they have focus.
