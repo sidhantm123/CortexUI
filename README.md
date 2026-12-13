@@ -39,7 +39,11 @@ Get the latest version from **[Releases](https://github.com/sidhantm123/CortexUI
 
 ## Supported data
 
-Open a recording folder via **File → Open Recording Folder…**, drag-and-drop, or `python main.py /path/to/folder`. The format is detected automatically.
+Load a recording with **File → Load Data…** (⌘O / Ctrl+O), drag-and-drop, or `python main.py /path/to/folder-or-file`; the format is detected automatically. Choose either:
+- **a folder:** a folder with one recording loads at once. When a Blackrock folder holds several (files that differ only in extension are one recording), CortexUI lists them: **Load All**, or tick the ones you want and **Load Selected**. If the choice may be too much for this computer, you are asked first (**Load Anyway** / **Go Back**). Opening reads no samples, so it costs little memory, except for files with a timestamp per sample (newer Blackrock Gemini systems): those are read in full first and need about 20 bytes per sample meanwhile.
+- **a file** (e.g. a `.ns5`): that recording loads, with the other files that share its name (its other `.nsX`, its `.ccf`); the folder's other recordings stay closed.
+
+The dialog starts where your last recording was, also after a restart (session dialogs: where your last session was).
 
 | System | Files | Notes |
 |---|---|---|
@@ -79,7 +83,7 @@ python packaging/make_icons.py                  # only when assets/logo.png chan
 
 **Every setting is explained:** hover it (the box or its label) for what it does and its default, or open **Help → Settings Guide** (F1 on Windows, ⌘? on macOS) for all of them by tab, with search.
 
-1. **Open** a recording folder (or drop it on the window). The left panel shows the block's name (hover for the full name and path), duration and stream count, and lists its streams with channel counts and sample rates; click a stream to display it. **View → Show Recording Panel** (⌘1 / Ctrl+1) hides or shows the panel. Messages (exports, detections, warnings) appear briefly at the bottom of the plots; click one to dismiss it.
+1. **Load Data**: a recording folder or file (or drop it on the window). The left panel shows the block's name (hover for the full name and path), duration and stream count, and lists its streams with channel counts and sample rates; click a stream to display it. **View → Show Recording Panel** (⌘1 / Ctrl+1) hides or shows the panel. Messages (exports, detections, warnings) appear briefly at the bottom of the plots; click one to dismiss it.
 2. **Numbering**: channels are numbered by **electrode** by default (the trailing number of each label, e.g. `elec1-10` → electrode 10), everywhere in the app. **View → Number Channels By → Channel** switches to recording order (Ch 1 = first channel in the file). If a recording's labels have no unique electrode numbers (e.g. TDT), channel numbers are used.
 3. **Channels tab**: choose single or overlay mode, set the view range and toggle scatter (dot) mode. The header above the plot names the electrode (e.g. `Elec 10 · Ch 125 · elec1-10`), shows chips for the applied blanking and filters (amber = out of date or bypassed; hover for details), and the **RMS** of the visible data per trace (blanked samples excluded).
 4. **Navigate**: scroll to zoom time, drag to pan; the amplitude axis always fits the visible data. **Ctrl/⌘ + scroll** zooms amplitude (e.g. to see small spikes next to an artifact); double-click fits it to the data again. On a **trackpad**, swipe sideways to pan and swipe up/down or pinch to zoom time. The view is at most **Max length** seconds long (Channels → View Range, default 20 s, remembered; with CAR/CMR memory limits it to about 12 s). Data around the view is loaded ahead of your panning in the background, so pans at up to about one screen per second stay smooth. Keys: **←/→** pan, **+/−** zoom, **↑/↓** next/previous electrode, **[ / ]** previous/next event (Help → Keyboard Shortcuts). Spin boxes and tables keep their own arrow keys while they have focus.
@@ -93,8 +97,9 @@ python packaging/make_icons.py                  # only when assets/logo.png chan
    - **Correct an event** by double-clicking its Onset/Offset cell or dragging its dashed line on the analog plot. Edited times are bold; right-click a row to reset.
    - Events are also shaded on the Time Series plot in their modality's colour (**View → Shade Events on Time Series** turns it off).
 7. **Blanking tab** (needs detected events): one sub-tab per modality.
-   - **Basic** blanks every electrode from onset − pre-pad to offset + post-pad and fills the gap linearly.
-   - **Advanced** blanks from onset − pre-pad until, per channel, *N* consecutive windows have spike-band (250–5000 Hz) RMS below *k* × that channel's baseline (measured on clean stretches ≥ 3 s from any event), within the min/max post-pad. Choose trials and linear or cubic interpolation.
+   - **Basic** blanks every electrode from onset − pre-pad to offset + post-pad.
+   - **Advanced** blanks from onset − pre-pad until, per channel, *N* consecutive windows have spike-band (250–5000 Hz) RMS below *k* × that channel's baseline (measured on clean stretches ≥ 3 s from any event), within the min/max post-pad. Choose the trials to blank.
+   - **Fill** (both modes): **Linear** or **Cubic** interpolation across the gap, or **Zero** (0 µV). Blanking runs before the filters, so on unfiltered data with an offset, Zero leaves a step at each edge that filters turn into brief ringing.
    - **Apply Blanking** / **Remove Blanking**. Blanking runs before the filter chain in the plot, Analysis and Export; blanked spans are shaded grey.
 8. **Spike Detection tab**: threshold = *k* × σ (default 4.75), with σ = median(|x|)/0.6745 of the filtered, blanked data in view (blanked samples excluded). Choose polarity (negative, positive, both) and a refractory period (2 ms). While the tab is open, the Time Series plot shows the threshold as a red dashed line (Single Channel mode; drag it to change *k*). σ is a spike-robust noise estimate, not the RMS shown in the plot header. Add a high-pass or band-pass first (e.g. 250–5000 Hz); the tab warns if there is none.
    - **Detect Spikes (whole recording)** freezes each electrode's σ from the current view (pick a representative view of at least ~5 s), then runs through the whole recording with the current blanking and filters (a spike = the first sample past the threshold; crossings on blanked samples are ignored; refractory period applied). About 4 minutes for a 16-minute, 128-channel recording.

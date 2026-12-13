@@ -201,10 +201,12 @@ HELP: Dict[str, Help] = {
         "all trials",
     ),
     "blanking.interpolation": Help(
-        "Interpolation",
-        "How blanked samples are filled: Linear joins the samples on either side with a straight "
-        "line; Cubic draws a smooth curve through a few samples on either side. Blanked samples are "
-        "always left out of the RMS, σ and spike detection.",
+        "Fill",
+        "How blanked samples are filled, in Basic and Advanced: Linear joins the samples on either "
+        "side with a straight line; Cubic draws a smooth curve through a few samples on either side; "
+        "Zero sets them to 0 µV. Blanking runs before the filters, so on unfiltered data with an "
+        "offset, Zero leaves a step at each blank edge that the filters turn into a short ringing. "
+        "Blanked samples are always left out of the RMS, σ and spike detection.",
         "Linear",
     ),
     "blanking.apply": Help(

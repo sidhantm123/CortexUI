@@ -126,11 +126,16 @@ def ccf_labels(ccf: dict) -> Dict[int, str]:
     return {c["chan"]: c["label"] for c in ccf.get("channels", []) if c["label"]}
 
 
-def find_ccf(folder: Path, basename: Optional[str] = None) -> Optional[Path]:
-    """Find the .ccf in a folder, preferring one that shares the recording's basename."""
+def find_ccf(folder: Path, basename: Optional[str] = None, other_recordings=()) -> Optional[Path]:
+    """
+    The .ccf for a recording: the one sharing its basename, else the folder's only .ccf that isn't
+    named after another recording (e.g. settings saved under their own name). None when that is
+    ambiguous: another recording's labels would be wrong.
+    """
     ccfs = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".ccf")
-    if basename:
-        for p in ccfs:
-            if p.stem == basename:
-                return p
-    return ccfs[0] if ccfs else None
+    for p in ccfs:
+        if basename and p.stem == basename:
+            return p
+    others = set(other_recordings)
+    unclaimed = [p for p in ccfs if p.stem not in others]
+    return unclaimed[0] if len(unclaimed) == 1 else None

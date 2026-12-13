@@ -135,6 +135,10 @@ def run_smoke_test(app, window, folder: str) -> int:
             if not ssl_context().cert_store_stats()["x509_ca"]:  # certifi missing from the build
                 fail("no root certificates: Check for Updates could not reach GitHub")
                 return
+            from ui.recording_chooser import available_memory
+            if available_memory() is None:  # psutil missing from the build
+                fail("free memory unknown: the warning before opening many recordings would never show")
+                return
             finish(0, f"smoke test ok: {block.name}, streams {', '.join(block.streams)}, "
                       f"{state.num_channels} channels at {state.sample_rate:g} Hz")
         elif time.monotonic() - started > SMOKE_TEST_TIMEOUT_S:
@@ -144,7 +148,7 @@ def run_smoke_test(app, window, folder: str) -> int:
     poll.timeout.connect(check)
     poll.start(100)
     app.setQuitOnLastWindowClosed(False)  # the exit code is ours, not the window's
-    QTimer.singleShot(0, lambda: window._load_block(folder))
+    QTimer.singleShot(0, lambda: window._load_block(folder, ask=False))  # all its recordings
     app.exec()
     return result[0] if result else 1
 
@@ -234,11 +238,9 @@ def main():
     if smoke_folder is not None:
         code = run_smoke_test(app, window, smoke_folder)
     else:
-        # Handle command line argument (folder path)
-        if len(sys.argv) > 1:
-            folder_path = sys.argv[1]
-            if os.path.isdir(folder_path):
-                window._load_block(folder_path)
+        # Handle command line argument (a recording folder or file)
+        if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
+            window.open_path(sys.argv[1])
         window.check_for_updates_at_launch()
         code = app.exec()
 
