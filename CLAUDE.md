@@ -10,11 +10,11 @@ delete details that the code or git history already records.
 
 | | |
 |---|---|
-| Active branch | `features/recordings-and-fixes` (from `main` @ `40246ae`): six user requests, one commit each, one PR |
-| Last commit | Step 8: warn before opening too much (§1 item 48) |
+| Active branch | `features/batch-pipeline`, stacked on PR #12's branch (still open); retarget to `main` once it merges |
+| Last commit | Batch step 4: Run Pipeline on Files (§1 items 49–52) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 241 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | PR #12 (items 41–48) ready; the user merges. A 1.2.0 release only when asked |
+| Tests | 262 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | PR for the batch steps (stacked on PR #12); the user merges. A 1.2.0 release only when asked |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -100,40 +100,35 @@ delete details that the code or git history already records.
 39. (PR #8) README Screenshots: masked copies in `docs/screenshots/`, the originals git-ignored.
 40. **CortexUI 1.1.0 released** (PR #10 → `69e1e2e`, 2026-12-09): the update notifier. Its Apple Silicon job twice
     found no GitHub runner and passed on the third `gh run rerun --failed`; 1.1.0 is offered to a 1.0.0 copy.
-41. Choose recordings (user request): a recording is the files sharing a name (`blackrock_io.list_recordings`; only
-    names with a `.nsX`). A Blackrock folder with several asks (`ui/recording_chooser.py`: Load All / tick rows +
-    Load Selected / Cancel = nothing changes); `load_block(..., recordings=[names])`, saved in sessions (`recordings`;
-    missing = all, as before). A file (Load Data, drop, command line: `open_path`) opens the recording of that name
-    (TDT file → its folder). Each recording now takes labels from its own `.ccf` (`find_ccf`: same name,
-    else the only `.ccf` not named after another recording; before, all used the first recording's). `--smoke-test`
-    loads all (`ask=False`). Table checkboxes are styled like `QCheckBox` (theme).
-42. Dialogs open at the last folder (user request): QSettings `last_recording_dir` (set by every successful load,
-    sessions too) and `last_session_dir`; Load Data starts at the recording's parent (`main_window.start_dir`:
-    nearest existing folder, else the system default).
-43. Basic blanking's Apply right under its settings: a `QTabWidget` is as tall as its tallest page (`sizeHint`,
-    `minimumSizeHint`, `heightForWidth`), so `blanking_panel._CurrentPageTabs` answers for the current page.
-44. Zero fill (user request): `models.blanking.ZERO`, `_fill_gap` sets 0 V. The fill choice (`settings.interpolation`)
-    was already used by Basic but shown only in Advanced (Basic's note said "linear"): one **Fill: Linear | Cubic |
-    Zero** row below the mode tabs now serves both. Help text warns that Zero on unfiltered data with an offset
-    leaves steps that filters ring at.
-45. Y-axis right-click range in the axis' units (user request): pyqtgraph's ViewBox menu showed/took volts while the
-    axis shows µV/mV (`left_scale` relabels ticks only). `plot_widget.ScaledViewBoxMenu` (made by `TimeZoomViewBox`)
-    scales the y fields; `set_y_display_scale(1e6, "µV")` (Time Series) / `(1e3, "mV")` (analog); "Y axis (µV)".
-46. Fix: **the threshold line sometimes didn't show** (REF, 0.25 s view: line −43 µV, y range −40…42 µV): lines are
-    `ignoreBounds` and y fits the data, so `TimeZoomViewBox.set_y_include` adds their levels to the auto-fit.
-47. **File → Load Data…** (⌘O) picks a folder or a file (`ui/load_dialog.py`). macOS: native panel with
-    `FileMode.AnyFile` (checked via the ObjC runtime: `canChooseFiles` + `canChooseDirectories`); Windows/Linux
-    natives can't pick both, so Qt's own dialog in `Directory` mode whose `accept()` also takes a file.
-48. Warn before opening too much (user request: keep Load All, warn when the choice is too much for the laptop).
-    **Measured** (neo 0.14.5; tracemalloc, warm cache): opening reads no samples, so a recording keeps ~1.5 MB
-    whatever its size (REF 7.9 GB: 0.24 s); 2.3 ×4: 3 MB peak. **3.0 PTP files** (timestamp per sample,
-    `timestamp_resolution` 1e9; synthetic `write_nsx_30_ptp`, read back exactly by neo) are read in full (neo checks
-    every packet) and peak at ~17 B/sample (6.5 M samples: 111 MB), freed before the next file: 4 in a row peak
-    112 MB. So `blackrock_io.open_cost` = 2 MB × recordings + 20 B × the largest PTP file's samples (header:
-    `ptp_samples`), plus the PTP bytes to read. The chooser warns (**Load Anyway** / **Go Back**, ticks kept) when
-    that memory > 0.8 × free memory now (`psutil.virtual_memory().available`; the plot buffers come after
-    opening) or more than 20 GB must be read. The smoke test fails if free memory can't be read (psutil not
-    bundled).
+41–48. (PR #12, user requests after 1.1.0) **File → Load Data…** (⌘O; `ui/load_dialog.py`): one dialog for a folder
+    or a file (macOS native panel with `FileMode.AnyFile` = files + folders, checked via the ObjC runtime; Windows/
+    Linux: Qt's own dialog in `Directory` mode whose `accept()` takes a file too). A recording = files sharing a name
+    (`blackrock_io.list_recordings`); a folder with several asks (`ui/recording_chooser.py`; `load_block(...,
+    recordings=[names])`, saved in sessions); a file opens its recording. Each recording takes labels from its own
+    `.ccf` (`find_ccf`). The chooser warns (**Load Anyway**/**Go Back**) when `open_cost` > 0.8 × free memory
+    (`psutil`) or > 20 GB must be read. **Measured:** opening reads no samples (~1.5 MB per recording, REF 0.24 s);
+    3.0 **PTP** files (timestamp per sample) are read in full and peak at ~17 B/sample, freed between files.
+    Also: dialogs start at the last folder (`last_recording_dir`, `start_dir`); Basic blanking's Apply under its
+    settings (`_CurrentPageTabs`: a QTabWidget sizes to its tallest page); **Fill: Linear | Cubic | Zero** for both
+    modes; right-click y range in µV/mV (`ScaledViewBoxMenu`); threshold line kept in view (`set_y_include`).
+49–52. **Batch processing** (plan 2026-12-26, §4; user: σ from clean stretches, outputs = data drawn in the app,
+    one electrode at a time). (1) **Pipelines** (`core/pipeline.py`, `*.cortexpipeline.json`, File → Save/Load
+    Pipeline): filters, analog lines + `DetectionSettings`, blanking, spike settings, all by **channel label**
+    (`channel_keys`; `#N` without unique labels) and stream kind (`stream_kind`: `rec.ns5_seg2` → `ns5`); unticked
+    trials never carry over; missing labels are reported, never guessed. **σ for detection from: view | clean
+    stretches** (`sigma_rule`; 20 × 1 s ≥ 3 s from events; one Qt-free `spike_detect.run_detection`). REF: clean σ ≈
+    5 % above a quiet 10 s view. (2) **Trials** tab (`ui/trials_plot.py`, `dsp/trials.py`): trial raster + PSTH for
+    the selected electrode × a modality; blanked time out of each bin's denominator (fully blanked bins = gaps);
+    window/bin are view settings. (3) **Results files** (`core/results.py`, `*.cortexresults.npz`: spike samples as
+    arrays + one JSON); Load Data opens them **results-only** (`ResultsOnlyReader`; raw tabs off); File → Load
+    Recording of These Results reattaches. REF: 1.6 MB, opens in 0.06 s, identical plots. (4) **File → Run Pipeline
+    on Files…** (`ui/batch_dialog.py`, `core/batch.py` `BatchRun`, `BatchWorker`, `ui/batch_status.py` bar above the
+    plots): one recording at a time on a pool thread, reusing `EventDetectWorker`/`BlankingWorker` synchronously
+    (`_step_result`; Cancel reaches the step under way), skips results up to date (`results_up_to_date`: same files'
+    size/mtime and pipeline), keeps going past failures, `batch-summary.csv` + `batch-log.txt`. Quitting asks.
+    A pipeline records which modalities' blanking was **applied** (`ModalityStep.blank`): a batch blanks only those
+    (first REF batch blanked PNS/Tactor too: 604,301 vs 608,596 spikes). REF: detection 119 s alone, 2 hard-linked
+    copies in the window ~157 s each (UI usable meanwhile), peak RSS 1.30 GB, events 9/9/12, results 1.5 MB.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
@@ -434,11 +429,14 @@ Untested for lack of data: TDT `.sev` stores, a real TDT block, a lab probeinter
 
 ### Spike Detection tab: done (§1 item 8); still to come: waveform snippets (overlaid ~2 ms cut-outs)
 
+### Batch processing: done (§1 items 49–52). Possible next: figure export (PNG/PDF) of Trials plots; a grid of
+### every electrode's PSTH; waveform snippets.
+
 ### Later / unscheduled
 - **Probe map takes priority (user request, 2026-10-27):** once probe-map import is fully built out, a loaded probe map
   overrides everything else: electrode numbering, array/shank grouping and positions. It wins over label parsing and
   over channel order.
-- A "Plots" tab: the user intends to add it later. Don't build it yet.
+- A "Plots" tab: the user intends to add it later; the batch plan's **Trials** tab is its start.
 - Loading `.nev` spikes/events.
 - Blanking is computed for the stream that is current when Apply is pressed. Multi-stream recordings (e.g. ns5 + ns2)
   would need it applied per stream.

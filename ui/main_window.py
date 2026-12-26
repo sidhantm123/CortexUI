@@ -37,8 +37,11 @@ import numpy as np
 
 from core import update_check
 from core.app_state import AppState
+from core.pipeline import PIPELINE_SUFFIX, Pipeline
+from core.results import RAW_NOT_LOADED, RESULTS_SUFFIX, is_results_only, load_results, save_results
 from core.view_buffer import window_target, process_buffer
 from core.workers import (
+    BatchWorker,
     WorkerManager,
     BufferLoadWorker,
     SpectralWorker,
@@ -53,7 +56,9 @@ from dsp import decimate_for_display
 from dsp.blanking import basic_result, blank_spans
 from dsp.metrics import compute_vrms
 from dsp.spikes import robust_sigma, NEGATIVE, POSITIVE, BOTH
+from dsp.trials import align, bin_edges, psth, relative_spans
 from models.blanking import ADVANCED, ZERO
+from models.spikes import SIGMA_CLEAN
 from models.filter_config import FilterType
 from tdt_io import TDTReader
 from version import APP_NAME, APP_URL, APP_VERSION
@@ -69,6 +74,9 @@ from .analog_panel import AnalogPanel
 from .blanking_panel import BlankingPanel
 from .spike_panel import SpikePanel
 from .raster_plot import RasterPlot
+from .trials_plot import NO_TRIALS_HINT, TrialsPlot
+from .batch_dialog import BatchDialog
+from .batch_status import BatchStatusBar
 from .recording_chooser import RecordingChooserDialog
 from .load_dialog import choose_file_or_folder
 from .plot_widget import format_volts
@@ -253,6 +261,16 @@ class MainWindow(QMainWindow):
         center_layout = QVBoxLayout(center_widget)
         center_layout.setContentsMargins(0, 0, 0, 0)
 
+        # A batch running in the background shows here (hidden otherwise)
+        self._batch_status = BatchStatusBar()
+        self._batch_status.cancel_requested.connect(self._on_cancel_batch)
+        self._batch_status.open_folder_requested.connect(self._open_batch_folder)
+        self._batch_status.open_results_requested.connect(self._open_batch_results)
+        center_layout.addWidget(self._batch_status)
+        self._batch_worker = None
+        self._batch_out_dir = ""
+        self._batch_count = 0
+
         # Tab widget for Time Series / Spectrum
         self._plot_tabs = QTabWidget()
 
@@ -265,9 +283,16 @@ class MainWindow(QMainWindow):
         self._raster_tab_index = self._plot_tabs.addTab(self._raster_plot, "Raster")
         self._plot_tabs.setTabEnabled(self._raster_tab_index, False)
 
+        # Trials tab: one electrode's spikes around each event of a modality (needs events and spikes)
+        self._trials_plot = TrialsPlot()
+        self._trials_tab_index = self._plot_tabs.addTab(self._trials_plot, "Trials")
+        self._plot_tabs.setTabEnabled(self._trials_tab_index, False)
+        self._trials_plot.settings_changed.connect(self._on_trial_settings_changed)
+        self._plot_tabs.currentChanged.connect(lambda _i: self._update_trials_view())
+
         # Spectrum tab
         self._spectrum_plot = SpectrumPlot()
-        self._plot_tabs.addTab(self._spectrum_plot, "Spectrum")
+        self._spectrum_tab_index = self._plot_tabs.addTab(self._spectrum_plot, "Spectrum")
 
         # Analog viewer below the main plot
         self._analog_plot = AnalogPlot()
@@ -358,6 +383,31 @@ class MainWindow(QMainWindow):
         load_session.setShortcut("Ctrl+L")
         load_session.triggered.connect(self._on_load_session)
         file_menu.addAction(load_session)
+
+        file_menu.addSeparator()
+
+        save_pipeline = QAction("Save Pipeline...", self)
+        save_pipeline.triggered.connect(self._on_save_pipeline)
+        file_menu.addAction(save_pipeline)
+
+        load_pipeline = QAction("Load Pipeline...", self)
+        load_pipeline.triggered.connect(self._on_load_pipeline)
+        file_menu.addAction(load_pipeline)
+
+        run_batch = QAction("Run Pipeline on Files...", self)
+        run_batch.triggered.connect(self._on_run_batch)
+        file_menu.addAction(run_batch)
+
+        file_menu.addSeparator()
+
+        save_results_action = QAction("Save Results...", self)
+        save_results_action.triggered.connect(self._on_save_results)
+        file_menu.addAction(save_results_action)
+
+        self._open_raw_action = QAction("Load Recording of These Results", self)
+        self._open_raw_action.triggered.connect(self._on_open_results_recording)
+        self._open_raw_action.setEnabled(False)
+        file_menu.addAction(self._open_raw_action)
 
         file_menu.addSeparator()
 
@@ -771,8 +821,8 @@ class MainWindow(QMainWindow):
     # file its block (the folder)
     BLACKROCK_FILES = BlackrockReader.NSX_EXTENSIONS | {".nev", ".ccf"}
     RECORDING_FILE_FILTER = (
-        "Recording files (" + " ".join(f"*{e}" for e in sorted(BLACKROCK_FILES | TDTReader.TDT_EXTENSIONS))
-        + ");;All files (*)"
+        "Recording or results files (" + " ".join(f"*{e}" for e in sorted(BLACKROCK_FILES | TDTReader.TDT_EXTENSIONS))
+        + f" *{RESULTS_SUFFIX});;All files (*)"
     )
 
     def _on_load_data(self):
@@ -791,6 +841,9 @@ class MainWindow(QMainWindow):
         """A recording folder, or a recording file (opens just that recording)."""
         if os.path.isdir(path):
             self._load_block(path)
+            return
+        if path.lower().endswith(RESULTS_SUFFIX):
+            self._open_results(path)
             return
         suffix = Path(path).suffix.lower()
         if suffix in self.BLACKROCK_FILES:
@@ -841,6 +894,7 @@ class MainWindow(QMainWindow):
         try:
             block = self._app_state.load_block(folder_path, recordings=recordings)
             self._settings.setValue("last_recording_dir", folder_path)
+            self._set_results_only(False)
 
             # Update UI
             self._stream_panel.set_block(block)
@@ -916,16 +970,19 @@ class MainWindow(QMainWindow):
     def _on_channel_mode_changed(self, mode: ChannelMode):
         """Handle channel mode change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(int)
     def _on_channel_changed(self, channel: int):
         """Handle single channel selection change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(list)
     def _on_channels_changed(self, channels: list):
         """Handle overlay channels change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(float, float)
     def _on_view_range_requested(self, start: float, end: float, direction: int = 0):
@@ -1074,7 +1131,7 @@ class MainWindow(QMainWindow):
     def _refresh_plot(self):
         """Refresh the time series plot, using the in-memory buffer when possible."""
         state = self._app_state.get_current_state()
-        if not state or self._app_state.block is None:
+        if not state or self._app_state.block is None or is_results_only(self._app_state):
             return
 
         self._update_view_limits(state)
@@ -1538,6 +1595,7 @@ class MainWindow(QMainWindow):
         self._raster_plot.set_events(self._app_state.events, self._app_state.modality_names())
         self._update_analog_title()
         self._update_event_shading()
+        self._update_trials_view()
 
     def _update_event_shading(self, start: Optional[float] = None, end: Optional[float] = None):
         """Shade the events in view on the Time Series plot (View → Shade Events on Time Series)."""
@@ -1654,7 +1712,7 @@ class MainWindow(QMainWindow):
     def _refresh_analog(self):
         """Show the selected analog channel for the analog plot's current view."""
         key = self._current_analog_key()
-        if key is None or self._app_state.block is None:
+        if key is None or self._app_state.block is None or is_results_only(self._app_state):
             self._analog_plot.set_data(None, None)
             self._update_analog_title()
             return
@@ -1859,8 +1917,58 @@ class MainWindow(QMainWindow):
             self._app_state.mark_spikes_stale(state.stream_name)
             self._update_spike_view()
 
+    def _trial_channel(self, state) -> int:
+        """The electrode the Trials tab shows: the selected one (Overlay: the first overlaid)."""
+        if state.channel_mode == ChannelMode.OVERLAY and state.overlay_channels:
+            return state.overlay_channels[0]
+        return state.selected_channel
+
+    def _update_trials_view(self):
+        """Redraw the Trials tab (only while it is shown: it follows every electrode change)."""
+        state = self._app_state.get_current_state()
+        res = self._app_state.spike_results.get(state.stream_name) if state else None
+        names = self._app_state.modality_names()
+        modalities = [m for m in names if any(e.modality == m for e in self._app_state.events)]
+        self._plot_tabs.setTabEnabled(self._trials_tab_index, res is not None and bool(modalities))
+        if self._plot_tabs.currentIndex() != self._trials_tab_index:
+            return
+        if res is None or not modalities:
+            self._trials_plot.show_message(NO_TRIALS_HINT)
+            self._plot_tabs.setCurrentWidget(self._time_plot)
+            return
+        if state.trial_modality not in modalities:
+            state.trial_modality = modalities[0]
+        modality = state.trial_modality
+        pre, post = state.trial_pre_s, state.trial_post_s
+        self._trials_plot.set_settings(modalities, modality, pre, post, state.trial_bin_ms)
+        channel = self._trial_channel(state)
+        if channel not in res.times:
+            self._trials_plot.show_message(f"{state.channel_label(channel)} was not part of the spike detection.")
+            return
+        events = sorted((e for e in self._app_state.events if e.modality == modality), key=lambda e: e.number)
+        onsets = [e.onset for e in events]
+        aligned = align(res.times[channel], onsets, pre, post)
+        spans = blank_spans(self._app_state.active_blanking(state.stream_name), [channel], 0.0, state.duration)
+        blanked = relative_spans(spans, onsets, pre, post)
+        edges = bin_edges(pre, post, state.trial_bin_ms * 1e-3)
+        color = MODALITY_COLORS[names.index(modality) % len(MODALITY_COLORS)]
+        label = state.channel_label(channel)
+        self._trials_plot.show_trials(
+            f"{label.split(' (')[0]} · {modality} · {len(events)} trials",  # short: the controls share the row
+            aligned, [e.offset - e.onset for e in events], blanked, edges, psth(aligned, edges, blanked),
+            color, pre, post, stale=res.stale, tooltip=f"{label} · {modality} · {len(events)} trials",
+        )
+
+    def _on_trial_settings_changed(self, modality: str, pre: float, post: float, bin_ms: float):
+        state = self._app_state.get_current_state()
+        if state is None:
+            return
+        state.trial_modality, state.trial_pre_s, state.trial_post_s, state.trial_bin_ms = modality, pre, post, bin_ms
+        self._update_trials_view()
+
     def _update_spike_view(self):
         """Show the current stream's detection result in the panel and the Raster tab."""
+        self._update_trials_view()
         state = self._app_state.get_current_state()
         res = self._app_state.spike_results.get(state.stream_name) if state else None
         self._plot_tabs.setTabEnabled(self._raster_tab_index, res is not None)
@@ -1876,7 +1984,7 @@ class MainWindow(QMainWindow):
         sign = {NEGATIVE: "−", POSITIVE: "+", BOTH: "±"}.get(res.polarity, "")
         summary = (
             f"Detected {res.total():,} spikes on {len(rows)} electrodes · "
-            f"σ from {res.sigma_window[0]:.1f}–{res.sigma_window[1]:.1f} s · "
+            f"{res.sigma_source()} · "
             f"k = {res.k:g} · median rate {np.median(rates) if rates else 0:.2f} Hz"
         )
         tooltip = "\n".join(
@@ -1907,7 +2015,7 @@ class MainWindow(QMainWindow):
         if state is None or self._app_state.block is None:
             return
         t0, t1 = state.get_view_range()
-        if t1 - t0 < 5.0:
+        if state.spike_settings.sigma_rule != SIGMA_CLEAN and t1 - t0 < 5.0:
             answer = QMessageBox.question(
                 self, "Short View",
                 f"σ will be frozen from the current view, which is only {t1 - t0:.2f} s long, so the "
@@ -1928,6 +2036,7 @@ class MainWindow(QMainWindow):
             state.sample_rate, state.num_channels, int(round(state.duration * state.sample_rate)),
             (t0, t1), copy.deepcopy(state.spike_settings), blank_results,
             copy.deepcopy(active_filters), processing,
+            event_spans=[(e.onset, e.offset) for e in self._app_state.events],
         )
 
         def done(result):
@@ -2010,6 +2119,7 @@ class MainWindow(QMainWindow):
 
     def _update_plot_chips(self):
         """Blanking and filter chips in the Time Series header."""
+        self._update_trials_view()  # blanking and stale state show there too
         state = self._app_state.get_current_state()
         if state is None:
             self._time_plot.set_chips([])
@@ -2241,6 +2351,10 @@ class MainWindow(QMainWindow):
 
     def _on_save_session(self):
         """Save current session to file."""
+        if is_results_only(self._app_state):
+            QMessageBox.information(self, "Saved Results",
+                                    "These are saved results already; a session needs the recording open.")
+            return
         if self._app_state.block is None:
             QMessageBox.information(
                 self, "No Data", "No recording is currently loaded."
@@ -2308,6 +2422,81 @@ class MainWindow(QMainWindow):
                     self, "Load Error", f"Failed to load session:\n\n{e}"
                 )
 
+    PIPELINE_FILTER = f"CortexUI pipelines (*{PIPELINE_SUFFIX});;JSON files (*.json)"
+
+    def _on_save_pipeline(self):
+        """Save this stream's processing (filters, events, blanking, spike settings) to apply elsewhere."""
+        state = self._app_state.get_current_state()
+        if state is None or self._app_state.block is None:
+            QMessageBox.information(self, "No Data", "No recording is currently loaded.")
+            return
+        start = start_dir(self._settings.value("last_pipeline_dir", "", type=str))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Pipeline", os.path.join(start, "pipeline" + PIPELINE_SUFFIX) if start else
+            "pipeline" + PIPELINE_SUFFIX, self.PIPELINE_FILTER,
+        )
+        if not path:
+            return
+        if not path.endswith(PIPELINE_SUFFIX):
+            path = path[:-5] + PIPELINE_SUFFIX if path.endswith(".json") else path + PIPELINE_SUFFIX
+        pipeline = Pipeline.from_app(self._app_state, state.stream_name)
+        try:
+            pipeline.save(path)
+        except Exception as e:
+            QMessageBox.warning(self, "Save Error", f"Failed to save the pipeline:\n\n{e}")
+            return
+        self._settings.setValue("last_pipeline_dir", os.path.dirname(path))
+        modalities = ", ".join(m.modality for m in pipeline.modalities) or "no event modalities"
+        self._toast.show_message(f"Pipeline saved ({len(pipeline.filters)} filters; {modalities})")
+        hand_edits = self._app_state.edited_event_count() or any(
+            s.excluded_trials for s in self._app_state.blanking_settings.values()
+        )
+        if hand_edits:
+            self._toast.show_message(
+                "Hand-edited event times and unticked trials aren't part of a pipeline: other "
+                "recordings use the detected events and blank every trial.", WARNING,
+            )
+
+    def _on_load_pipeline(self):
+        """Set a saved pipeline up on the open recording (to check it, or reuse it)."""
+        if self._app_state.block is None:
+            QMessageBox.information(
+                self, "No Data", "Load a recording first: a pipeline is set up on the open recording."
+            )
+            return
+        start = start_dir(self._settings.value("last_pipeline_dir", "", type=str))
+        path, _ = QFileDialog.getOpenFileName(self, "Load Pipeline", start, self.PIPELINE_FILTER)
+        if not path:
+            return
+        try:
+            pipeline = Pipeline.load(path)
+        except Exception as e:
+            QMessageBox.warning(self, "Load Error", f"Failed to read the pipeline:\n\n{e}")
+            return
+        self._settings.setValue("last_pipeline_dir", os.path.dirname(path))
+        stream = pipeline.target_stream(self._app_state, self._app_state.current_stream)
+        if stream is None:
+            QMessageBox.warning(self, "Load Error",
+                                f"This pipeline is for {pipeline.stream} streams; this recording has none.")
+            return
+        answer = QMessageBox.question(
+            self, "Load Pipeline",
+            f"Set this pipeline up on {stream}? It replaces the stream's filters, analog assignments, "
+            "blanking and spike settings; events of assignments that change are cleared.",
+        )
+        if answer != QMessageBox.StandardButton.Yes or not self._export_may_stop("load the pipeline"):
+            return
+        self._stop_jobs()
+        problems = pipeline.apply(self._app_state, stream)
+        self._app_state.current_stream = stream
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._reset_analog_view()
+        lines = [f"Set up on {stream}. To run it here: Detect Events, Apply Blanking, then Detect Spikes."]
+        if problems:
+            lines += ["", "Not applied:"] + [f"• {p}" for p in problems]
+        QMessageBox.information(self, "Pipeline Loaded", "\n".join(lines))
+
     def _on_recording_info(self):
         """Show metadata for the loaded recording, including Blackrock .ccf settings."""
         if self._app_state.block is None:
@@ -2358,6 +2547,176 @@ class MainWindow(QMainWindow):
         n = geometry.channel_count()
         n_shanks = len(geometry.get_shank_groups())
         self._toast.show_message(f"Probe loaded: {n} contacts across {n_shanks} shanks")
+
+    # ------------------------------------------------------------------ results files
+
+    def _set_results_only(self, on: bool):
+        """Results open without their recording: only what needs no raw samples stays usable."""
+        for i in range(self._control_tabs.count()):
+            if self._control_tabs.tabText(i) in ("Blanking", "Filters", "Spike Detection", "Analysis"):
+                self._control_tabs.setTabEnabled(i, not on)
+        if on and not self._control_tabs.isTabEnabled(self._control_tabs.currentIndex()):
+            self._control_tabs.setCurrentIndex(0)
+        self._analog_tabs.setEnabled(not on)
+        self._analog_plot.setVisible(not on)  # nothing to show without samples
+        self._plot_tabs.setTabEnabled(self._spectrum_tab_index, not on)
+        self._open_raw_action.setEnabled(on)
+        self._time_plot.set_empty(on, RAW_NOT_LOADED + "\nFile → Load Recording of These Results loads it.")
+
+    def _on_save_results(self):
+        """Save this stream's spike detection, events and blanking to view later without the recording."""
+        state = self._app_state.get_current_state()
+        res = self._app_state.spike_results.get(state.stream_name) if state else None
+        if res is None:
+            QMessageBox.information(self, "No Results",
+                                    "Detect spikes first (Spike Detection → Detect Spikes (whole recording)).")
+            return
+        name = Path(self._app_state.block.metadata.get("results_path", "")).name if is_results_only(self._app_state) \
+            else self._app_state.block.name + RESULTS_SUFFIX
+        start = start_dir(self._settings.value("last_results_dir", "", type=str)) or self._app_state.block.path
+        path, _ = QFileDialog.getSaveFileName(self, "Save Results", os.path.join(start, name),
+                                              f"CortexUI results (*{RESULTS_SUFFIX})")
+        if not path:
+            return
+        if not path.endswith(RESULTS_SUFFIX):
+            path = (path[:-4] if path.endswith(".npz") else path) + RESULTS_SUFFIX
+        try:
+            save_results(path, self._app_state, state.stream_name)
+        except Exception as e:
+            QMessageBox.warning(self, "Save Error", f"Failed to save the results:\n\n{e}")
+            return
+        self._settings.setValue("last_results_dir", os.path.dirname(path))
+        self._toast.show_message(f"Results saved ({res.total():,} spikes)")
+
+    def _open_results(self, path: str):
+        """View a results file without its recording."""
+        if not self._export_may_stop("open the results"):
+            return
+        self._stop_jobs()
+        try:
+            load_results(path, self._app_state)
+        except Exception as e:
+            QMessageBox.critical(self, "Error Opening Results", f"Failed to open the results:\n\n{e}")
+            return
+        self._settings.setValue("last_results_dir", os.path.dirname(path))
+        block = self._app_state.block
+        self._stream_panel.set_block(block)
+        stream = self._app_state.current_stream
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._set_results_only(True)
+        self._reset_analog_view()
+        self._plot_tabs.setCurrentIndex(
+            self._trials_tab_index if self._plot_tabs.isTabEnabled(self._trials_tab_index) else self._raster_tab_index
+        )
+        self._toast.show_message(f"Results of {block.name} (no raw data loaded)")
+
+    def _on_open_results_recording(self):
+        """Load the recording these results came from, keeping the results attached."""
+        if not is_results_only(self._app_state):
+            return
+        meta_path = self._app_state.block.metadata.get("results_path")
+        block = self._app_state.block
+        if not os.path.isdir(block.path):
+            QMessageBox.warning(self, "Recording Not Found",
+                                f"The recording isn't at {block.path} any more. Load Data opens it from elsewhere.")
+            return
+        results = copy.copy(self._app_state)  # the results-only state, before the load replaces it
+        kept = (dict(results.stream_states), list(results.events), dict(results.analog_assignments),
+                dict(results.blanking_settings), dict(results.blanking_results), dict(results.spike_results),
+                list(results.custom_modalities))
+        self._load_block(block.path, recordings=block.metadata.get("recordings"), ask=False)
+        if is_results_only(self._app_state) or self._app_state.block is None:
+            return  # the load failed (already reported)
+        states, events, assignments, blanking, blank_results, spikes, custom = kept
+        stream = next(iter(states))
+        if stream not in self._app_state.stream_states:
+            QMessageBox.warning(self, "Results Not Attached",
+                                f"The recording has no stream {stream} any more; the results weren't attached.")
+            return
+        st, saved = self._app_state.stream_states[stream], states[stream]
+        st.set_analog_channels(saved.analog_channels)
+        st.filters, st.spike_settings = saved.filters, saved.spike_settings
+        st.trial_modality, st.trial_pre_s, st.trial_post_s, st.trial_bin_ms = (
+            saved.trial_modality, saved.trial_pre_s, saved.trial_post_s, saved.trial_bin_ms)
+        self._app_state.custom_modalities = custom
+        self._app_state.analog_assignments = assignments
+        self._app_state.events = events
+        self._app_state.blanking_settings = blanking
+        self._app_state.blanking_results = blank_results
+        self._app_state.spike_results = spikes
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._reset_analog_view()
+        self._toast.show_message(f"Opened the recording with its results ({Path(meta_path).name})")
+
+    # ------------------------------------------------------------------ batch runs
+
+    # Share of a recording's time each batch stage takes (spike detection dominates)
+    BATCH_STAGES = {"opening": (0.0, 0.02), "detecting events": (0.02, 0.08), "detecting spikes": (0.15, 0.84),
+                    "saving": (0.99, 0.01)}
+
+    def _on_run_batch(self):
+        """File → Run Pipeline on Files: one pipeline over many recordings, in the background."""
+        from core.batch import BatchRun
+        if self._batch_worker is not None:
+            QMessageBox.information(self, "Batch Running", "A batch is already running; wait for it or cancel it.")
+            return
+        state = self._app_state.get_current_state()
+        current = None
+        if state is not None and self._app_state.block is not None and not is_results_only(self._app_state):
+            current = Pipeline.from_app(self._app_state, state.stream_name)
+        start = start_dir(self._settings.value("last_recording_dir", "", type=str), parent=True)
+        dialog = BatchDialog(current, self.RECORDING_FILE_FILTER.split(";;")[0].replace(f" *{RESULTS_SUFFIX}", ""),
+                             start, self._settings.value("last_batch_dir", "", type=str), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._settings.setValue("last_batch_dir", dialog.out_dir)
+        batch = BatchRun(dialog.items, dialog.pipeline, dialog.out_dir, dialog.outputs)
+        worker = BatchWorker(batch)
+        self._batch_worker, self._batch_out_dir, self._batch_count = worker, dialog.out_dir, len(dialog.items)
+        names = [i.label() for i in dialog.items]
+        worker.signals.progress.connect(lambda i, stage, p: self._on_batch_progress(names, i, stage, p))
+        worker.signals.finished.connect(self._on_batch_finished)
+        worker.signals.error.connect(self._on_batch_error)
+        self._batch_status.show_running(f"Batch 1 of {len(names)}: {names[0]} — opening", 0)
+        self._worker_manager.thread_pool.start(worker)
+
+    def _on_batch_progress(self, names, index: int, stage: str, percent: int):
+        base, span = self.BATCH_STAGES.get(stage, (0.08, 0.07) if stage.startswith("blanking") else (0.0, 0.0))
+        overall = 100 * (index + base + span * percent / 100) / max(1, len(names))
+        self._batch_status.show_running(f"Batch {index + 1} of {len(names)}: {names[index]} — {stage} {percent}%",
+                                        overall)
+
+    def _on_batch_finished(self, outcomes):
+        from core.batch import CANCELLED, DONE, FAILED, SKIPPED, SUMMARY_NAME
+        self._batch_worker = None
+        count = {s: sum(o.status == s for o in outcomes) for s in (DONE, SKIPPED, FAILED, CANCELLED)}
+        parts = [f"{count[DONE]} done"]
+        parts += [f"{n} {s}" for s, n in ((SKIPPED, count[SKIPPED]), (FAILED, count[FAILED]),
+                                         (CANCELLED, count[CANCELLED])) if n]
+        self._batch_status.show_done(f"Batch finished: {', '.join(parts)}. Details in {SUMMARY_NAME}.",
+                                     failed=bool(count[FAILED]))
+
+    def _on_batch_error(self, message: str):
+        self._batch_worker = None
+        self._batch_status.show_done("The batch stopped with an error.", failed=True)
+        QMessageBox.warning(self, "Batch Error", f"The batch stopped:\n\n{message}")
+
+    def _on_cancel_batch(self):
+        if self._batch_worker is not None:
+            self._batch_worker.cancel()
+            self._batch_status.show_stopping()
+
+    def _open_batch_folder(self):
+        if self._batch_out_dir:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._batch_out_dir))
+
+    def _open_batch_results(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open Results", self._batch_out_dir,
+                                              f"CortexUI results (*{RESULTS_SUFFIX})")
+        if path:
+            self.open_path(path)
 
     def _on_export_binary(self):
         """Export the current stream as an int16 binary file (.i16 / .bin)."""
@@ -2564,6 +2923,15 @@ class MainWindow(QMainWindow):
         if not self._export_may_stop("quit"):
             event.ignore()
             return
+        if self._batch_worker is not None:
+            answer = QMessageBox.question(
+                self, "Batch Running",
+                "A batch is still running. Stop it and quit? Recordings already done keep their results.",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._batch_worker.cancel()
         self._stop_jobs()
         self._load_seq += 1  # plot loads still landing are dropped
         self._analog_seq += 1
@@ -2575,6 +2943,8 @@ class MainWindow(QMainWindow):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             self._worker_manager.wait_all(10000)
+            if self._batch_worker is not None:  # stops within a chunk of its current step
+                self._worker_manager.thread_pool.waitForDone(30000)
         finally:
             QApplication.restoreOverrideCursor()
         self._app_state.close()

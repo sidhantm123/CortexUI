@@ -330,11 +330,65 @@ HELP: Dict[str, Help] = {
         "(normally it shows only while this tab is open).",
         "off",
     ),
+    "spike.sigma_rule": Help(
+        "σ for detection from",
+        "Where each electrode's σ is measured when Detect Spikes runs. The view on screen: the "
+        "current view (pick a typical view of at least about 5 s). Clean stretches: twenty 1 s "
+        "stretches at least 3 s from any event, spread over the recording, so stimulation never "
+        "inflates σ; batch runs always use this. The threshold line on the plot always shows k × σ "
+        "of the view.",
+        "The view on screen",
+    ),
     "spike.detect": Help(
         "Detect Spikes (whole recording)",
-        "Freezes each electrode's σ from the current view, then finds threshold crossings across the "
-        "whole recording with the current blanking and filters. Pick a typical view of at least "
-        "about 5 s first. Results appear in the Raster tab.",
+        "Freezes each electrode's σ (from the view or from clean stretches, see σ for detection from), "
+        "then finds threshold crossings across the whole recording with the current blanking and "
+        "filters. Results appear in the Raster tab.",
+    ),
+    # ── Trials tab ────────────────────────────────────────────────────────────
+    "trials.modality": Help(
+        "Modality",
+        "Which events the Trials tab lines up: one row per event of this modality, in event order, "
+        "for the electrode selected in the Channels tab (↑/↓ steps through electrodes).",
+        "the first modality with events",
+    ),
+    "trials.window": Help(
+        "Window",
+        "Time shown around each event onset: from this long before it to this long after. Only the "
+        "view changes; nothing is detected again.",
+        "−0.5 s to +2 s",
+    ),
+    "trials.bin": Help(
+        "Bin",
+        "Width of each PSTH bar. The PSTH is spikes per second in each bin, averaged over trials; "
+        "time a trial spent blanked holds no detected spikes, so it is left out of that bin's "
+        "average instead of reading as silence.",
+        "50 ms",
+    ),
+    # ── Run Pipeline on Files ─────────────────────────────────────────────────
+    "batch.pipeline": Help(
+        "Pipeline",
+        "What runs on each recording: the open recording's settings (as Save Pipeline would save them), "
+        "or a saved pipeline file. Channels are matched by label; anything a recording lacks is noted "
+        "in the summary.",
+        "the open recording's settings",
+    ),
+    "batch.recordings": Help(
+        "Recordings",
+        "Add files or folders. A file adds its whole recording (every file sharing its name); a folder "
+        "adds every recording in it. Select rows and Remove to leave some out.",
+    ),
+    "batch.outputs": Help(
+        "Outputs",
+        "Which plots the results open on for each modality. Every results file holds the spike times "
+        "and events, so both can be shown later whatever is ticked here.",
+        "both",
+    ),
+    "batch.out_dir": Help(
+        "Results folder",
+        "Where each recording's results file goes (<recording>.cortexresults.npz), with "
+        "batch-summary.csv (one row per recording: events, spikes, σ, problems) and batch-log.txt.",
+        "a CortexUI results folder next to the first recording",
     ),
     # ── Analysis tab ──────────────────────────────────────────────────────────
     "analysis.method": Help(
@@ -483,8 +537,10 @@ SECTIONS: List[Tuple[str, List[str]]] = [
                                   "filter.cutoff_high", "filter.notch_freq", "filter.notch_q"]),
     ("CAR / CMR subgroups", ["car.grid", "car.add_subgroup", "car.exclude", "car.deselect_all",
                              "car.auto_array", "car.auto_shank"]),
-    ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.everywhere",
-                             "spike.detect"]),
+    ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.sigma_rule",
+                             "spike.everywhere", "spike.detect"]),
+    ("Trials tab", ["trials.modality", "trials.window", "trials.bin"]),
+    ("Run Pipeline on Files", ["batch.pipeline", "batch.recordings", "batch.outputs", "batch.out_dir"]),
     ("Analysis tab", ["analysis.method", "analysis.select_on_plot", "analysis.interval",
                       "analysis.band", "analysis.channels", "analysis.segment", "analysis.overlap"]),
     ("Export dialog", ["export.range", "export.blanking", "export.filters", "export.channels",

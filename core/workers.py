@@ -468,15 +468,15 @@ class ExportWorker(CancellableWorker):
 
 class SpikeDetectWorker(CancellableWorker):
     """
-    Freeze sigma per channel from one window, then detect threshold crossings over the
-    whole recording (see core.spike_detect).
+    Freeze sigma per channel (from the view, or from clean stretches away from the events), then
+    detect threshold crossings over the whole recording (core.spike_detect.run_detection).
 
     Emits result: SpikeResult.
     """
 
     def __init__(self, reader, stream: str, channels, fs: float, num_channels: int,
                  n_samples: int, sigma_window, settings, blank_results=(), filters=None,
-                 processing: str = ""):
+                 processing: str = "", event_spans=()):
         super().__init__()
         self.reader = reader
         self.stream = stream
@@ -489,56 +489,23 @@ class SpikeDetectWorker(CancellableWorker):
         self.blank_results = list(blank_results)
         self.filters = filters
         self.processing = processing
+        self.event_spans = list(event_spans)
 
     @Slot()
     def run(self):
-        from core.spike_detect import freeze_sigma, detect_spikes
-        from models.spikes import SpikeResult
+        from core.spike_detect import run_detection
 
         self.signals.started.emit()
         try:
-            fs = self.fs
-            t0, t1 = self.sigma_window
-            i0 = max(0, int(round(t0 * fs)))
-            i1 = min(self.n_samples, max(i0 + 1, int(round(t1 * fs))))
-            if i1 - i0 < 2:
-                raise ValueError(
-                    f"The view σ is frozen from ({t0:.2f}–{t1:.2f} s) holds no data; show a real time range first"
-                )
-            warnings: List[str] = []
-            sigma = freeze_sigma(
-                self.reader, self.stream, self.channels, i0, i1, fs, self.num_channels,
-                self.blank_results, self.filters,
-                progress=lambda p: self.signals.progress.emit(int(0.1 * p)),
-                cancelled=self.is_cancelled, warnings=warnings,
+            result = run_detection(
+                self.reader, self.stream, self.channels, self.fs, self.num_channels, self.n_samples,
+                self.settings, self.sigma_window, self.event_spans, self.blank_results, self.filters,
+                self.processing, progress=self.signals.progress.emit, cancelled=self.is_cancelled,
             )
-            if sigma is None or self.is_cancelled():
+            if result is None or self.is_cancelled():
                 self.signals.cancelled.emit()
                 return
-            times = detect_spikes(
-                self.reader, self.stream, self.channels, 0, self.n_samples, fs, self.num_channels,
-                self.settings.k * sigma, self.settings.polarity, self.settings.refractory_ms,
-                self.blank_results, self.filters,
-                progress=lambda p: self.signals.progress.emit(10 + int(0.9 * p)),
-                cancelled=self.is_cancelled, warnings=warnings,
-            )
-            if times is None or self.is_cancelled():
-                self.signals.cancelled.emit()
-                return
-            self.signals.result.emit(SpikeResult(
-                stream=self.stream,
-                fs=fs,
-                channels=self.channels,
-                times=times,
-                sigma={c: float(s) for c, s in zip(self.channels, sigma)},
-                k=self.settings.k,
-                polarity=self.settings.polarity,
-                refractory_ms=self.settings.refractory_ms,
-                sigma_window=(i0 / fs, i1 / fs),
-                processing=self.processing,
-                duration=self.n_samples / fs,
-                warnings=warnings,
-            ))
+            self.signals.result.emit(result)
             self.signals.finished.emit()
         except Exception as e:
             self.signals.error.emit(str(e))
@@ -580,3 +547,33 @@ class WorkerManager:
     def wait_all(self, timeout_ms: int = 5000) -> bool:
         """Wait for all workers to complete."""
         return self.thread_pool.waitForDone(timeout_ms)
+
+
+class BatchSignals(QObject):
+    progress = Signal(int, str, int)  # recording index, stage, percent
+    item_done = Signal(object)  # BatchOutcome
+    finished = Signal(object)  # list of BatchOutcome
+    error = Signal(str)
+
+
+class BatchWorker(QRunnable):
+    """A core.batch.BatchRun on a pool thread; the window stays usable meanwhile."""
+
+    def __init__(self, batch):
+        super().__init__()
+        self.batch = batch
+        self.signals = BatchSignals()
+
+    def cancel(self):
+        self.batch.cancel()
+
+    def is_cancelled(self) -> bool:
+        return self.batch.is_cancelled()
+
+    @Slot()
+    def run(self):
+        try:
+            outcomes = self.batch.run(progress=self.signals.progress.emit, item_done=self.signals.item_done.emit)
+            self.signals.finished.emit(outcomes)
+        except Exception as e:
+            self.signals.error.emit(str(e))

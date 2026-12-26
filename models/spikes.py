@@ -1,6 +1,10 @@
 """Spike detection settings."""
 from dataclasses import dataclass, asdict, field
 
+# Where each electrode's sigma is measured before whole-recording detection
+SIGMA_VIEW = "view"  # the view on screen when Detect is clicked
+SIGMA_CLEAN = "clean"  # 1 s stretches at least 3 s from any event (dsp.blanking.clean_windows); batches use this
+
 
 @dataclass
 class SpikeSettings:
@@ -10,6 +14,7 @@ class SpikeSettings:
     polarity: str = "negative"  # negative | positive | both
     refractory_ms: float = 2.0
     show_everywhere: bool = False  # keep the threshold line visible outside the Spike Detection tab
+    sigma_rule: str = SIGMA_VIEW
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -31,11 +36,19 @@ class SpikeResult:
     k: float
     polarity: str
     refractory_ms: float
-    sigma_window: tuple  # (start_s, end_s) of the view sigma was frozen from
+    sigma_window: tuple  # (start_s, end_s) of the view sigma was frozen from (clean: first to last window)
     processing: str = ""  # description of the blanking and filters applied
     duration: float = 0.0  # seconds of recording scanned
     stale: bool = False
     warnings: list = field(default_factory=list)  # filter chain warnings during detection
+    sigma_rule: str = SIGMA_VIEW
+    sigma_windows: int = 1  # number of windows sigma was measured on
+
+    def sigma_source(self) -> str:
+        """'σ from 12.0–22.0 s' or 'σ from 20 clean 1 s windows'."""
+        if self.sigma_rule == SIGMA_CLEAN:
+            return f"σ from {self.sigma_windows} clean 1 s windows"
+        return f"σ from {self.sigma_window[0]:.1f}–{self.sigma_window[1]:.1f} s"
 
     def total(self) -> int:
         return int(sum(len(t) for t in self.times.values()))
@@ -62,6 +75,8 @@ class SpikeResult:
             "duration": self.duration,
             "stale": self.stale,
             "warnings": list(self.warnings),
+            "sigma_rule": self.sigma_rule,
+            "sigma_windows": self.sigma_windows,
         }
 
     @classmethod
@@ -83,4 +98,6 @@ class SpikeResult:
             duration=data.get("duration", 0.0),
             stale=data.get("stale", False),
             warnings=list(data.get("warnings", [])),
+            sigma_rule=data.get("sigma_rule", SIGMA_VIEW),
+            sigma_windows=int(data.get("sigma_windows", 1)),
         )

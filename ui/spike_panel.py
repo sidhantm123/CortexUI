@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from models import StreamState
+from models.spikes import SIGMA_CLEAN, SIGMA_VIEW
 from dsp.spikes import NEGATIVE, POSITIVE, BOTH
 from .help_text import explain
 from .theme import set_role, set_primary
@@ -62,9 +63,15 @@ class SpikePanel(QWidget):
         self._refractory_spin.setSuffix(" ms")
         self._refractory_spin.valueChanged.connect(self._on_changed)
         form.addRow("Refractory:", self._refractory_spin)
+
+        self._sigma_combo = QComboBox()
+        self._sigma_combo.addItem("The view on screen", SIGMA_VIEW)
+        self._sigma_combo.addItem("Clean stretches (as batches)", SIGMA_CLEAN)
+        self._sigma_combo.currentIndexChanged.connect(self._on_changed)
+        form.addRow("σ for detection from:", self._sigma_combo)
         layout.addWidget(group)
         for key, field in (("spike.k", self._k_spin), ("spike.polarity", self._polarity_combo),
-                           ("spike.refractory", self._refractory_spin)):
+                           ("spike.refractory", self._refractory_spin), ("spike.sigma_rule", self._sigma_combo)):
             explain(key, field, form.labelForField(field))
 
         self._everywhere_check = QCheckBox("Show threshold line on other tabs too")
@@ -100,6 +107,7 @@ class SpikePanel(QWidget):
         self._k_spin.setValue(s.k)
         self._polarity_combo.setCurrentIndex(max(0, self._polarity_combo.findData(s.polarity)))
         self._refractory_spin.setValue(s.refractory_ms)
+        self._sigma_combo.setCurrentIndex(max(0, self._sigma_combo.findData(s.sigma_rule)))
         self._everywhere_check.setChecked(s.show_everywhere)
         self._loading = False
 
@@ -122,11 +130,12 @@ class SpikePanel(QWidget):
         if self._loading or self._state is None:
             return
         s = self._state.spike_settings
-        before = (s.k, s.polarity, s.refractory_ms)
+        before = (s.k, s.polarity, s.refractory_ms, s.sigma_rule)
         s.k = self._k_spin.value()
         s.polarity = self._polarity_combo.currentData()
         s.refractory_ms = self._refractory_spin.value()
+        s.sigma_rule = self._sigma_combo.currentData()
         s.show_everywhere = self._everywhere_check.isChecked()
         self.settings_changed.emit()
-        if (s.k, s.polarity, s.refractory_ms) != before:
+        if (s.k, s.polarity, s.refractory_ms, s.sigma_rule) != before:
             self.threshold_settings_changed.emit()
