@@ -111,6 +111,12 @@ class StreamState:
     # Spike threshold settings
     spike_settings: SpikeSettings = field(default_factory=SpikeSettings)
 
+    # Trials tab: the modality shown and its window around each onset (view settings)
+    trial_modality: Optional[str] = None
+    trial_pre_s: float = 0.5
+    trial_post_s: float = 2.0
+    trial_bin_ms: float = 50.0
+
     # App-wide numbering preference (set by the main window from user settings)
     numbering: ClassVar[str] = NUMBER_BY_ELECTRODE
 
@@ -260,6 +266,10 @@ class StreamState:
             "psd_nperseg": self.psd_nperseg,
             "psd_overlap": self.psd_overlap,
             "spike_settings": self.spike_settings.to_dict(),
+            "trial_modality": self.trial_modality,
+            "trial_pre_s": self.trial_pre_s,
+            "trial_post_s": self.trial_post_s,
+            "trial_bin_ms": self.trial_bin_ms,
         }
 
     @classmethod
@@ -291,4 +301,8 @@ class StreamState:
         state.psd_nperseg = data.get("psd_nperseg", 1024)
         state.psd_overlap = data.get("psd_overlap", 0.5)
         state.spike_settings = SpikeSettings.from_dict(data.get("spike_settings"))
+        state.trial_modality = data.get("trial_modality")
+        state.trial_pre_s = data.get("trial_pre_s", 0.5)
+        state.trial_post_s = data.get("trial_post_s", 2.0)
+        state.trial_bin_ms = data.get("trial_bin_ms", 50.0)
         return state

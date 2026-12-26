@@ -49,6 +49,9 @@ class EmptyStack(QStackedWidget):
     def set_empty(self, empty: bool):
         self.setCurrentIndex(0 if empty else 1)
 
+    def set_hint(self, text: str):
+        self._hint.setText(text)
+
 # Ctrl on Windows/Linux; on macOS Qt reports ⌘ as Control and Ctrl as Meta, so accept both
 _AMPLITUDE_ZOOM_KEYS = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
 

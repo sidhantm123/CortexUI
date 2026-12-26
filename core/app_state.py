@@ -450,6 +450,9 @@ class AppState:
                 current.psd_nperseg = saved.psd_nperseg
                 current.psd_overlap = saved.psd_overlap
                 current.spike_settings = saved.spike_settings
+                current.trial_modality = saved.trial_modality
+                current.trial_pre_s, current.trial_post_s = saved.trial_pre_s, saved.trial_post_s
+                current.trial_bin_ms = saved.trial_bin_ms
 
         # Restore analog assignments and detected events
         self.custom_modalities = list(session.get("custom_modalities", []))

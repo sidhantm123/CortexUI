@@ -54,6 +54,7 @@ from dsp import decimate_for_display
 from dsp.blanking import basic_result, blank_spans
 from dsp.metrics import compute_vrms
 from dsp.spikes import robust_sigma, NEGATIVE, POSITIVE, BOTH
+from dsp.trials import align, bin_edges, psth, relative_spans
 from models.blanking import ADVANCED, ZERO
 from models.spikes import SIGMA_CLEAN
 from models.filter_config import FilterType
@@ -71,6 +72,7 @@ from .analog_panel import AnalogPanel
 from .blanking_panel import BlankingPanel
 from .spike_panel import SpikePanel
 from .raster_plot import RasterPlot
+from .trials_plot import NO_TRIALS_HINT, TrialsPlot
 from .recording_chooser import RecordingChooserDialog
 from .load_dialog import choose_file_or_folder
 from .plot_widget import format_volts
@@ -266,6 +268,13 @@ class MainWindow(QMainWindow):
         self._raster_plot = RasterPlot()
         self._raster_tab_index = self._plot_tabs.addTab(self._raster_plot, "Raster")
         self._plot_tabs.setTabEnabled(self._raster_tab_index, False)
+
+        # Trials tab: one electrode's spikes around each event of a modality (needs events and spikes)
+        self._trials_plot = TrialsPlot()
+        self._trials_tab_index = self._plot_tabs.addTab(self._trials_plot, "Trials")
+        self._plot_tabs.setTabEnabled(self._trials_tab_index, False)
+        self._trials_plot.settings_changed.connect(self._on_trial_settings_changed)
+        self._plot_tabs.currentChanged.connect(lambda _i: self._update_trials_view())
 
         # Spectrum tab
         self._spectrum_plot = SpectrumPlot()
@@ -928,16 +937,19 @@ class MainWindow(QMainWindow):
     def _on_channel_mode_changed(self, mode: ChannelMode):
         """Handle channel mode change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(int)
     def _on_channel_changed(self, channel: int):
         """Handle single channel selection change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(list)
     def _on_channels_changed(self, channels: list):
         """Handle overlay channels change."""
         self._refresh_plot()
+        self._update_trials_view()
 
     @Slot(float, float)
     def _on_view_range_requested(self, start: float, end: float, direction: int = 0):
@@ -1550,6 +1562,7 @@ class MainWindow(QMainWindow):
         self._raster_plot.set_events(self._app_state.events, self._app_state.modality_names())
         self._update_analog_title()
         self._update_event_shading()
+        self._update_trials_view()
 
     def _update_event_shading(self, start: Optional[float] = None, end: Optional[float] = None):
         """Shade the events in view on the Time Series plot (View → Shade Events on Time Series)."""
@@ -1871,8 +1884,58 @@ class MainWindow(QMainWindow):
             self._app_state.mark_spikes_stale(state.stream_name)
             self._update_spike_view()
 
+    def _trial_channel(self, state) -> int:
+        """The electrode the Trials tab shows: the selected one (Overlay: the first overlaid)."""
+        if state.channel_mode == ChannelMode.OVERLAY and state.overlay_channels:
+            return state.overlay_channels[0]
+        return state.selected_channel
+
+    def _update_trials_view(self):
+        """Redraw the Trials tab (only while it is shown: it follows every electrode change)."""
+        state = self._app_state.get_current_state()
+        res = self._app_state.spike_results.get(state.stream_name) if state else None
+        names = self._app_state.modality_names()
+        modalities = [m for m in names if any(e.modality == m for e in self._app_state.events)]
+        self._plot_tabs.setTabEnabled(self._trials_tab_index, res is not None and bool(modalities))
+        if self._plot_tabs.currentIndex() != self._trials_tab_index:
+            return
+        if res is None or not modalities:
+            self._trials_plot.show_message(NO_TRIALS_HINT)
+            self._plot_tabs.setCurrentWidget(self._time_plot)
+            return
+        if state.trial_modality not in modalities:
+            state.trial_modality = modalities[0]
+        modality = state.trial_modality
+        pre, post = state.trial_pre_s, state.trial_post_s
+        self._trials_plot.set_settings(modalities, modality, pre, post, state.trial_bin_ms)
+        channel = self._trial_channel(state)
+        if channel not in res.times:
+            self._trials_plot.show_message(f"{state.channel_label(channel)} was not part of the spike detection.")
+            return
+        events = sorted((e for e in self._app_state.events if e.modality == modality), key=lambda e: e.number)
+        onsets = [e.onset for e in events]
+        aligned = align(res.times[channel], onsets, pre, post)
+        spans = blank_spans(self._app_state.active_blanking(state.stream_name), [channel], 0.0, state.duration)
+        blanked = relative_spans(spans, onsets, pre, post)
+        edges = bin_edges(pre, post, state.trial_bin_ms * 1e-3)
+        color = MODALITY_COLORS[names.index(modality) % len(MODALITY_COLORS)]
+        label = state.channel_label(channel)
+        self._trials_plot.show_trials(
+            f"{label.split(' (')[0]} · {modality} · {len(events)} trials",  # short: the controls share the row
+            aligned, [e.offset - e.onset for e in events], blanked, edges, psth(aligned, edges, blanked),
+            color, pre, post, stale=res.stale, tooltip=f"{label} · {modality} · {len(events)} trials",
+        )
+
+    def _on_trial_settings_changed(self, modality: str, pre: float, post: float, bin_ms: float):
+        state = self._app_state.get_current_state()
+        if state is None:
+            return
+        state.trial_modality, state.trial_pre_s, state.trial_post_s, state.trial_bin_ms = modality, pre, post, bin_ms
+        self._update_trials_view()
+
     def _update_spike_view(self):
         """Show the current stream's detection result in the panel and the Raster tab."""
+        self._update_trials_view()
         state = self._app_state.get_current_state()
         res = self._app_state.spike_results.get(state.stream_name) if state else None
         self._plot_tabs.setTabEnabled(self._raster_tab_index, res is not None)
@@ -2023,6 +2086,7 @@ class MainWindow(QMainWindow):
 
     def _update_plot_chips(self):
         """Blanking and filter chips in the Time Series header."""
+        self._update_trials_view()  # blanking and stale state show there too
         state = self._app_state.get_current_state()
         if state is None:
             self._time_plot.set_chips([])

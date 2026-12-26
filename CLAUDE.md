@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/batch-pipeline`, stacked on PR #12's branch (still open); retarget to `main` once it merges |
-| Last commit | Batch step 1: pipeline files, σ from clean stretches (§1 item 49) |
+| Last commit | Batch step 2: Trials tab, trial raster + PSTH (§1 item 50) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 248 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Batch step 2: Trials tab (trial raster + PSTH), then results files, then the batch runner (§4) |
+| Tests | 254 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Batch step 3: results files and results-only viewing, then the batch runner (§4) |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -118,6 +118,12 @@ delete details that the code or git history already records.
     view | clean stretches** (`SpikeSettings.sigma_rule`; 20 × 1 s ≥ 3 s from events, `clean_sigma_windows`;
     `freeze_sigma(windows=…)`); detection is one Qt-free `spike_detect.run_detection`. REF: clean σ ≈ 5 % above a
     quiet 10 s view; events ICMS 9 / PNS 9 / Tactor 12; saved pipeline → fresh load gives the same setup.
+50. Batch step 2: **Trials** plot tab (`ui/trials_plot.py`, `dsp/trials.py`: `align`, `relative_spans`,
+    `bin_edges`, `psth`): the selected electrode (Overlay: the first) × one modality, trial 1 on top, stimulus shaded,
+    blanked time grey; PSTH = spikes/s per bin over trials with blanked time out of each bin's denominator (fully
+    blanked bins are gaps, `connect="finite"`). Window/bin/modality are view settings in `StreamState` (saved).
+    Redraws only while shown (`_update_trials_view`, also from `_update_plot_chips`). REF full clean-σ detection
+    (BP, Basic ICMS blank): 119 s, 608,596 spikes, peak RSS 1.15 GB.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

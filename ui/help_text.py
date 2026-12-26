@@ -345,6 +345,26 @@ HELP: Dict[str, Help] = {
         "then finds threshold crossings across the whole recording with the current blanking and "
         "filters. Results appear in the Raster tab.",
     ),
+    # ── Trials tab ────────────────────────────────────────────────────────────
+    "trials.modality": Help(
+        "Modality",
+        "Which events the Trials tab lines up: one row per event of this modality, in event order, "
+        "for the electrode selected in the Channels tab (↑/↓ steps through electrodes).",
+        "the first modality with events",
+    ),
+    "trials.window": Help(
+        "Window",
+        "Time shown around each event onset: from this long before it to this long after. Only the "
+        "view changes; nothing is detected again.",
+        "−0.5 s to +2 s",
+    ),
+    "trials.bin": Help(
+        "Bin",
+        "Width of each PSTH bar. The PSTH is spikes per second in each bin, averaged over trials; "
+        "time a trial spent blanked holds no detected spikes, so it is left out of that bin's "
+        "average instead of reading as silence.",
+        "50 ms",
+    ),
     # ── Analysis tab ──────────────────────────────────────────────────────────
     "analysis.method": Help(
         "Method",
@@ -494,6 +514,7 @@ SECTIONS: List[Tuple[str, List[str]]] = [
                              "car.auto_array", "car.auto_shank"]),
     ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.sigma_rule",
                              "spike.everywhere", "spike.detect"]),
+    ("Trials tab", ["trials.modality", "trials.window", "trials.bin"]),
     ("Analysis tab", ["analysis.method", "analysis.select_on_plot", "analysis.interval",
                       "analysis.band", "analysis.channels", "analysis.segment", "analysis.overlap"]),
     ("Export dialog", ["export.range", "export.blanking", "export.filters", "export.channels",
