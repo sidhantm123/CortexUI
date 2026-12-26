@@ -95,6 +95,7 @@ class StreamPanel(QWidget):
         self._duration_label.setText(
             f"Duration: {format_duration(block.duration)}\n"
             f"Streams: {len(block.streams)}"
+            + ("\nSaved results: no raw data loaded" if block.source == "results" else "")
         )
 
         # Populate streams tree

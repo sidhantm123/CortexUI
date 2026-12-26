@@ -335,8 +335,9 @@ class TimeSeriesPlot(QWidget):
         layout.addWidget(self._stack)
         self.set_empty(True)
 
-    def set_empty(self, empty: bool):
-        """Show the 'open a recording' hint instead of the plot."""
+    def set_empty(self, empty: bool, hint: str = EMPTY_RECORDING_HINT):
+        """Show a hint (by default 'open a recording') instead of the plot."""
+        self._stack.set_hint(hint)
         self._stack.set_empty(empty)
         self._header.setVisible(not empty)
 

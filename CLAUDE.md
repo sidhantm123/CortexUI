@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/batch-pipeline`, stacked on PR #12's branch (still open); retarget to `main` once it merges |
-| Last commit | Batch step 2: Trials tab, trial raster + PSTH (§1 item 50) |
+| Last commit | Batch step 3: results files, results-only viewing (§1 item 51) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 254 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Batch step 3: results files and results-only viewing, then the batch runner (§4) |
+| Tests | 258 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | Batch step 4: File → Run Pipeline on Files… (§4), then the PR |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -124,6 +124,13 @@ delete details that the code or git history already records.
     blanked bins are gaps, `connect="finite"`). Window/bin/modality are view settings in `StreamState` (saved).
     Redraws only while shown (`_update_trials_view`, also from `_update_plot_chips`). REF full clean-σ detection
     (BP, Basic ICMS blank): 119 s, 608,596 spikes, peak RSS 1.15 GB.
+51. Batch step 3: **results files** (`core/results.py`, `*.cortexresults.npz`: spike samples as arrays, the rest as one
+    JSON: recording + its files' size/mtime, stream info and state, events, assignments, blanking, the pipeline,
+    outputs). File → Save Results; Load Data/drop open one **results-only** (`ResultsOnlyReader` raises on any read;
+    `is_results_only` guards `_refresh_plot`/`_refresh_analog`; Blanking/Filters/Spike/Analysis tabs, Spectrum and the
+    analog plot off). File → Load Recording of These Results reopens the raw data with the results attached.
+    `results_up_to_date` (same files and pipeline) lets a batch skip. REF: 1.6 MB, saved 0.4 s, opened 0.06 s,
+    Trials plots identical to the raw-loaded ones.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).

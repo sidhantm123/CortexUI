@@ -38,6 +38,7 @@ import numpy as np
 from core import update_check
 from core.app_state import AppState
 from core.pipeline import PIPELINE_SUFFIX, Pipeline
+from core.results import RAW_NOT_LOADED, RESULTS_SUFFIX, is_results_only, load_results, save_results
 from core.view_buffer import window_target, process_buffer
 from core.workers import (
     WorkerManager,
@@ -278,7 +279,7 @@ class MainWindow(QMainWindow):
 
         # Spectrum tab
         self._spectrum_plot = SpectrumPlot()
-        self._plot_tabs.addTab(self._spectrum_plot, "Spectrum")
+        self._spectrum_tab_index = self._plot_tabs.addTab(self._spectrum_plot, "Spectrum")
 
         # Analog viewer below the main plot
         self._analog_plot = AnalogPlot()
@@ -379,6 +380,17 @@ class MainWindow(QMainWindow):
         load_pipeline = QAction("Load Pipeline...", self)
         load_pipeline.triggered.connect(self._on_load_pipeline)
         file_menu.addAction(load_pipeline)
+
+        file_menu.addSeparator()
+
+        save_results_action = QAction("Save Results...", self)
+        save_results_action.triggered.connect(self._on_save_results)
+        file_menu.addAction(save_results_action)
+
+        self._open_raw_action = QAction("Load Recording of These Results", self)
+        self._open_raw_action.triggered.connect(self._on_open_results_recording)
+        self._open_raw_action.setEnabled(False)
+        file_menu.addAction(self._open_raw_action)
 
         file_menu.addSeparator()
 
@@ -792,8 +804,8 @@ class MainWindow(QMainWindow):
     # file its block (the folder)
     BLACKROCK_FILES = BlackrockReader.NSX_EXTENSIONS | {".nev", ".ccf"}
     RECORDING_FILE_FILTER = (
-        "Recording files (" + " ".join(f"*{e}" for e in sorted(BLACKROCK_FILES | TDTReader.TDT_EXTENSIONS))
-        + ");;All files (*)"
+        "Recording or results files (" + " ".join(f"*{e}" for e in sorted(BLACKROCK_FILES | TDTReader.TDT_EXTENSIONS))
+        + f" *{RESULTS_SUFFIX});;All files (*)"
     )
 
     def _on_load_data(self):
@@ -812,6 +824,9 @@ class MainWindow(QMainWindow):
         """A recording folder, or a recording file (opens just that recording)."""
         if os.path.isdir(path):
             self._load_block(path)
+            return
+        if path.lower().endswith(RESULTS_SUFFIX):
+            self._open_results(path)
             return
         suffix = Path(path).suffix.lower()
         if suffix in self.BLACKROCK_FILES:
@@ -862,6 +877,7 @@ class MainWindow(QMainWindow):
         try:
             block = self._app_state.load_block(folder_path, recordings=recordings)
             self._settings.setValue("last_recording_dir", folder_path)
+            self._set_results_only(False)
 
             # Update UI
             self._stream_panel.set_block(block)
@@ -1098,7 +1114,7 @@ class MainWindow(QMainWindow):
     def _refresh_plot(self):
         """Refresh the time series plot, using the in-memory buffer when possible."""
         state = self._app_state.get_current_state()
-        if not state or self._app_state.block is None:
+        if not state or self._app_state.block is None or is_results_only(self._app_state):
             return
 
         self._update_view_limits(state)
@@ -1679,7 +1695,7 @@ class MainWindow(QMainWindow):
     def _refresh_analog(self):
         """Show the selected analog channel for the analog plot's current view."""
         key = self._current_analog_key()
-        if key is None or self._app_state.block is None:
+        if key is None or self._app_state.block is None or is_results_only(self._app_state):
             self._analog_plot.set_data(None, None)
             self._update_analog_title()
             return
@@ -2318,6 +2334,10 @@ class MainWindow(QMainWindow):
 
     def _on_save_session(self):
         """Save current session to file."""
+        if is_results_only(self._app_state):
+            QMessageBox.information(self, "Saved Results",
+                                    "These are saved results already; a session needs the recording open.")
+            return
         if self._app_state.block is None:
             QMessageBox.information(
                 self, "No Data", "No recording is currently loaded."
@@ -2510,6 +2530,108 @@ class MainWindow(QMainWindow):
         n = geometry.channel_count()
         n_shanks = len(geometry.get_shank_groups())
         self._toast.show_message(f"Probe loaded: {n} contacts across {n_shanks} shanks")
+
+    # ------------------------------------------------------------------ results files
+
+    def _set_results_only(self, on: bool):
+        """Results open without their recording: only what needs no raw samples stays usable."""
+        for i in range(self._control_tabs.count()):
+            if self._control_tabs.tabText(i) in ("Blanking", "Filters", "Spike Detection", "Analysis"):
+                self._control_tabs.setTabEnabled(i, not on)
+        if on and not self._control_tabs.isTabEnabled(self._control_tabs.currentIndex()):
+            self._control_tabs.setCurrentIndex(0)
+        self._analog_tabs.setEnabled(not on)
+        self._analog_plot.setVisible(not on)  # nothing to show without samples
+        self._plot_tabs.setTabEnabled(self._spectrum_tab_index, not on)
+        self._open_raw_action.setEnabled(on)
+        self._time_plot.set_empty(on, RAW_NOT_LOADED + "\nFile → Load Recording of These Results loads it.")
+
+    def _on_save_results(self):
+        """Save this stream's spike detection, events and blanking to view later without the recording."""
+        state = self._app_state.get_current_state()
+        res = self._app_state.spike_results.get(state.stream_name) if state else None
+        if res is None:
+            QMessageBox.information(self, "No Results",
+                                    "Detect spikes first (Spike Detection → Detect Spikes (whole recording)).")
+            return
+        name = Path(self._app_state.block.metadata.get("results_path", "")).name if is_results_only(self._app_state) \
+            else self._app_state.block.name + RESULTS_SUFFIX
+        start = start_dir(self._settings.value("last_results_dir", "", type=str)) or self._app_state.block.path
+        path, _ = QFileDialog.getSaveFileName(self, "Save Results", os.path.join(start, name),
+                                              f"CortexUI results (*{RESULTS_SUFFIX})")
+        if not path:
+            return
+        if not path.endswith(RESULTS_SUFFIX):
+            path = (path[:-4] if path.endswith(".npz") else path) + RESULTS_SUFFIX
+        try:
+            save_results(path, self._app_state, state.stream_name)
+        except Exception as e:
+            QMessageBox.warning(self, "Save Error", f"Failed to save the results:\n\n{e}")
+            return
+        self._settings.setValue("last_results_dir", os.path.dirname(path))
+        self._toast.show_message(f"Results saved ({res.total():,} spikes)")
+
+    def _open_results(self, path: str):
+        """View a results file without its recording."""
+        if not self._export_may_stop("open the results"):
+            return
+        self._stop_jobs()
+        try:
+            load_results(path, self._app_state)
+        except Exception as e:
+            QMessageBox.critical(self, "Error Opening Results", f"Failed to open the results:\n\n{e}")
+            return
+        self._settings.setValue("last_results_dir", os.path.dirname(path))
+        block = self._app_state.block
+        self._stream_panel.set_block(block)
+        stream = self._app_state.current_stream
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._set_results_only(True)
+        self._reset_analog_view()
+        self._plot_tabs.setCurrentIndex(
+            self._trials_tab_index if self._plot_tabs.isTabEnabled(self._trials_tab_index) else self._raster_tab_index
+        )
+        self._toast.show_message(f"Results of {block.name} (no raw data loaded)")
+
+    def _on_open_results_recording(self):
+        """Load the recording these results came from, keeping the results attached."""
+        if not is_results_only(self._app_state):
+            return
+        meta_path = self._app_state.block.metadata.get("results_path")
+        block = self._app_state.block
+        if not os.path.isdir(block.path):
+            QMessageBox.warning(self, "Recording Not Found",
+                                f"The recording isn't at {block.path} any more. Load Data opens it from elsewhere.")
+            return
+        results = copy.copy(self._app_state)  # the results-only state, before the load replaces it
+        kept = (dict(results.stream_states), list(results.events), dict(results.analog_assignments),
+                dict(results.blanking_settings), dict(results.blanking_results), dict(results.spike_results),
+                list(results.custom_modalities))
+        self._load_block(block.path, recordings=block.metadata.get("recordings"), ask=False)
+        if is_results_only(self._app_state) or self._app_state.block is None:
+            return  # the load failed (already reported)
+        states, events, assignments, blanking, blank_results, spikes, custom = kept
+        stream = next(iter(states))
+        if stream not in self._app_state.stream_states:
+            QMessageBox.warning(self, "Results Not Attached",
+                                f"The recording has no stream {stream} any more; the results weren't attached.")
+            return
+        st, saved = self._app_state.stream_states[stream], states[stream]
+        st.set_analog_channels(saved.analog_channels)
+        st.filters, st.spike_settings = saved.filters, saved.spike_settings
+        st.trial_modality, st.trial_pre_s, st.trial_post_s, st.trial_bin_ms = (
+            saved.trial_modality, saved.trial_pre_s, saved.trial_post_s, saved.trial_bin_ms)
+        self._app_state.custom_modalities = custom
+        self._app_state.analog_assignments = assignments
+        self._app_state.events = events
+        self._app_state.blanking_settings = blanking
+        self._app_state.blanking_results = blank_results
+        self._app_state.spike_results = spikes
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._reset_analog_view()
+        self._toast.show_message(f"Opened the recording with its results ({Path(meta_path).name})")
 
     def _on_export_binary(self):
         """Export the current stream as an int16 binary file (.i16 / .bin)."""
