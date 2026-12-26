@@ -330,11 +330,20 @@ HELP: Dict[str, Help] = {
         "(normally it shows only while this tab is open).",
         "off",
     ),
+    "spike.sigma_rule": Help(
+        "σ for detection from",
+        "Where each electrode's σ is measured when Detect Spikes runs. The view on screen: the "
+        "current view (pick a typical view of at least about 5 s). Clean stretches: twenty 1 s "
+        "stretches at least 3 s from any event, spread over the recording, so stimulation never "
+        "inflates σ; batch runs always use this. The threshold line on the plot always shows k × σ "
+        "of the view.",
+        "The view on screen",
+    ),
     "spike.detect": Help(
         "Detect Spikes (whole recording)",
-        "Freezes each electrode's σ from the current view, then finds threshold crossings across the "
-        "whole recording with the current blanking and filters. Pick a typical view of at least "
-        "about 5 s first. Results appear in the Raster tab.",
+        "Freezes each electrode's σ (from the view or from clean stretches, see σ for detection from), "
+        "then finds threshold crossings across the whole recording with the current blanking and "
+        "filters. Results appear in the Raster tab.",
     ),
     # ── Analysis tab ──────────────────────────────────────────────────────────
     "analysis.method": Help(
@@ -483,8 +492,8 @@ SECTIONS: List[Tuple[str, List[str]]] = [
                                   "filter.cutoff_high", "filter.notch_freq", "filter.notch_q"]),
     ("CAR / CMR subgroups", ["car.grid", "car.add_subgroup", "car.exclude", "car.deselect_all",
                              "car.auto_array", "car.auto_shank"]),
-    ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.everywhere",
-                             "spike.detect"]),
+    ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.sigma_rule",
+                             "spike.everywhere", "spike.detect"]),
     ("Analysis tab", ["analysis.method", "analysis.select_on_plot", "analysis.interval",
                       "analysis.band", "analysis.channels", "analysis.segment", "analysis.overlap"]),
     ("Export dialog", ["export.range", "export.blanking", "export.filters", "export.channels",

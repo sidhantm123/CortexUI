@@ -37,6 +37,7 @@ import numpy as np
 
 from core import update_check
 from core.app_state import AppState
+from core.pipeline import PIPELINE_SUFFIX, Pipeline
 from core.view_buffer import window_target, process_buffer
 from core.workers import (
     WorkerManager,
@@ -54,6 +55,7 @@ from dsp.blanking import basic_result, blank_spans
 from dsp.metrics import compute_vrms
 from dsp.spikes import robust_sigma, NEGATIVE, POSITIVE, BOTH
 from models.blanking import ADVANCED, ZERO
+from models.spikes import SIGMA_CLEAN
 from models.filter_config import FilterType
 from tdt_io import TDTReader
 from version import APP_NAME, APP_URL, APP_VERSION
@@ -358,6 +360,16 @@ class MainWindow(QMainWindow):
         load_session.setShortcut("Ctrl+L")
         load_session.triggered.connect(self._on_load_session)
         file_menu.addAction(load_session)
+
+        file_menu.addSeparator()
+
+        save_pipeline = QAction("Save Pipeline...", self)
+        save_pipeline.triggered.connect(self._on_save_pipeline)
+        file_menu.addAction(save_pipeline)
+
+        load_pipeline = QAction("Load Pipeline...", self)
+        load_pipeline.triggered.connect(self._on_load_pipeline)
+        file_menu.addAction(load_pipeline)
 
         file_menu.addSeparator()
 
@@ -1876,7 +1888,7 @@ class MainWindow(QMainWindow):
         sign = {NEGATIVE: "−", POSITIVE: "+", BOTH: "±"}.get(res.polarity, "")
         summary = (
             f"Detected {res.total():,} spikes on {len(rows)} electrodes · "
-            f"σ from {res.sigma_window[0]:.1f}–{res.sigma_window[1]:.1f} s · "
+            f"{res.sigma_source()} · "
             f"k = {res.k:g} · median rate {np.median(rates) if rates else 0:.2f} Hz"
         )
         tooltip = "\n".join(
@@ -1907,7 +1919,7 @@ class MainWindow(QMainWindow):
         if state is None or self._app_state.block is None:
             return
         t0, t1 = state.get_view_range()
-        if t1 - t0 < 5.0:
+        if state.spike_settings.sigma_rule != SIGMA_CLEAN and t1 - t0 < 5.0:
             answer = QMessageBox.question(
                 self, "Short View",
                 f"σ will be frozen from the current view, which is only {t1 - t0:.2f} s long, so the "
@@ -1928,6 +1940,7 @@ class MainWindow(QMainWindow):
             state.sample_rate, state.num_channels, int(round(state.duration * state.sample_rate)),
             (t0, t1), copy.deepcopy(state.spike_settings), blank_results,
             copy.deepcopy(active_filters), processing,
+            event_spans=[(e.onset, e.offset) for e in self._app_state.events],
         )
 
         def done(result):
@@ -2307,6 +2320,81 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(
                     self, "Load Error", f"Failed to load session:\n\n{e}"
                 )
+
+    PIPELINE_FILTER = f"CortexUI pipelines (*{PIPELINE_SUFFIX});;JSON files (*.json)"
+
+    def _on_save_pipeline(self):
+        """Save this stream's processing (filters, events, blanking, spike settings) to apply elsewhere."""
+        state = self._app_state.get_current_state()
+        if state is None or self._app_state.block is None:
+            QMessageBox.information(self, "No Data", "No recording is currently loaded.")
+            return
+        start = start_dir(self._settings.value("last_pipeline_dir", "", type=str))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Pipeline", os.path.join(start, "pipeline" + PIPELINE_SUFFIX) if start else
+            "pipeline" + PIPELINE_SUFFIX, self.PIPELINE_FILTER,
+        )
+        if not path:
+            return
+        if not path.endswith(PIPELINE_SUFFIX):
+            path = path[:-5] + PIPELINE_SUFFIX if path.endswith(".json") else path + PIPELINE_SUFFIX
+        pipeline = Pipeline.from_app(self._app_state, state.stream_name)
+        try:
+            pipeline.save(path)
+        except Exception as e:
+            QMessageBox.warning(self, "Save Error", f"Failed to save the pipeline:\n\n{e}")
+            return
+        self._settings.setValue("last_pipeline_dir", os.path.dirname(path))
+        modalities = ", ".join(m.modality for m in pipeline.modalities) or "no event modalities"
+        self._toast.show_message(f"Pipeline saved ({len(pipeline.filters)} filters; {modalities})")
+        hand_edits = self._app_state.edited_event_count() or any(
+            s.excluded_trials for s in self._app_state.blanking_settings.values()
+        )
+        if hand_edits:
+            self._toast.show_message(
+                "Hand-edited event times and unticked trials aren't part of a pipeline: other "
+                "recordings use the detected events and blank every trial.", WARNING,
+            )
+
+    def _on_load_pipeline(self):
+        """Set a saved pipeline up on the open recording (to check it, or reuse it)."""
+        if self._app_state.block is None:
+            QMessageBox.information(
+                self, "No Data", "Load a recording first: a pipeline is set up on the open recording."
+            )
+            return
+        start = start_dir(self._settings.value("last_pipeline_dir", "", type=str))
+        path, _ = QFileDialog.getOpenFileName(self, "Load Pipeline", start, self.PIPELINE_FILTER)
+        if not path:
+            return
+        try:
+            pipeline = Pipeline.load(path)
+        except Exception as e:
+            QMessageBox.warning(self, "Load Error", f"Failed to read the pipeline:\n\n{e}")
+            return
+        self._settings.setValue("last_pipeline_dir", os.path.dirname(path))
+        stream = pipeline.target_stream(self._app_state, self._app_state.current_stream)
+        if stream is None:
+            QMessageBox.warning(self, "Load Error",
+                                f"This pipeline is for {pipeline.stream} streams; this recording has none.")
+            return
+        answer = QMessageBox.question(
+            self, "Load Pipeline",
+            f"Set this pipeline up on {stream}? It replaces the stream's filters, analog assignments, "
+            "blanking and spike settings; events of assignments that change are cleared.",
+        )
+        if answer != QMessageBox.StandardButton.Yes or not self._export_may_stop("load the pipeline"):
+            return
+        self._stop_jobs()
+        problems = pipeline.apply(self._app_state, stream)
+        self._app_state.current_stream = stream
+        self._stream_panel.select_stream(stream)
+        self._on_stream_selected(stream)
+        self._reset_analog_view()
+        lines = [f"Set up on {stream}. To run it here: Detect Events, Apply Blanking, then Detect Spikes."]
+        if problems:
+            lines += ["", "Not applied:"] + [f"• {p}" for p in problems]
+        QMessageBox.information(self, "Pipeline Loaded", "\n".join(lines))
 
     def _on_recording_info(self):
         """Show metadata for the loaded recording, including Blackrock .ccf settings."""

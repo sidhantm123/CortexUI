@@ -12,11 +12,11 @@ from tests import remove_dir  # noqa: E402
 
 from blackrock_io import BlackrockReader
 from core.export import iter_processed_chunks
-from core.spike_detect import freeze_sigma, detect_spikes
+from core.spike_detect import clean_sigma_windows, freeze_sigma, detect_spikes, run_detection
 from dsp.spikes import robust_sigma, NEGATIVE
 from models.blanking import BlankResult
 from models.filter_config import FilterConfig, FilterType
-from models.spikes import SpikeResult
+from models.spikes import SIGMA_CLEAN, SpikeResult, SpikeSettings
 from tests.test_blackrock import write_nsx_23
 
 FS = 30000.0
@@ -102,6 +102,32 @@ class TestSpikeDetect(unittest.TestCase):
         times = detect_spikes(self.reader, "ns5", [1], 0, 18000, FS, 2, 5.0 * sigma, NEGATIVE,
                               0.0, chunk_s=CHUNK_N / FS, pad_s=0.05)
         np.testing.assert_allclose(times[1] * FS, PAIR, atol=1)
+
+    def test_sigma_over_several_windows_is_one_median(self):
+        windows = [(0, 9000), (30000, 39000), (66000, 75000)]
+        parts = [self.reader.get_stream_data("ns5", [0, 1], (a + .5) / FS, (b + .5) / FS)[0] for a, b in windows]
+        expected = robust_sigma(np.concatenate(parts, axis=1))
+        got = freeze_sigma(self.reader, "ns5", [0, 1], 0, 0, FS, 2, windows=windows, chunk_s=0.2)
+        np.testing.assert_allclose(got, expected)
+
+    def test_clean_windows_keep_away_from_events(self):
+        windows = clean_sigma_windows([(10.0, 11.0), (30.0, 31.0)], 60.0, FS, int(60 * FS))
+        self.assertEqual(len(windows), 20)
+        for a, b in windows:
+            self.assertEqual(b - a, int(FS))
+            for on, off in ((10.0, 11.0), (30.0, 31.0)):
+                self.assertTrue(b / FS <= on - 3.0 or a / FS >= off + 3.0)
+
+    def test_run_detection_with_clean_sigma(self):
+        settings = SpikeSettings(k=5.0, sigma_rule=SIGMA_CLEAN)
+        res = run_detection(self.reader, "ns5", [0, 1], FS, 2, N, settings, event_spans=[])
+        self.assertEqual((res.sigma_rule, res.sigma_windows), (SIGMA_CLEAN, 2))  # a 3 s recording: 2 whole 1 s windows
+        self.assertIn("σ from 2 clean 1 s windows", res.sigma_source())
+        np.testing.assert_allclose(res.times[0] * FS, SPIKES, atol=1)
+        with self.assertRaises(ValueError):  # an event covering everything leaves no clean stretch
+            run_detection(self.reader, "ns5", [0, 1], FS, 2, N, settings, event_spans=[(0.0, 3.0)])
+        back = SpikeResult.from_dict(json.loads(json.dumps(res.to_dict())))
+        self.assertEqual((back.sigma_rule, back.sigma_windows), (SIGMA_CLEAN, 2))
 
     def test_result_round_trip(self):
         res = SpikeResult("ns5", FS, [0, 1], {0: np.array([0.1, 0.2]), 1: np.zeros(0)},
