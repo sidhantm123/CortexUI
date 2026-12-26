@@ -365,6 +365,31 @@ HELP: Dict[str, Help] = {
         "average instead of reading as silence.",
         "50 ms",
     ),
+    # ── Run Pipeline on Files ─────────────────────────────────────────────────
+    "batch.pipeline": Help(
+        "Pipeline",
+        "What runs on each recording: the open recording's settings (as Save Pipeline would save them), "
+        "or a saved pipeline file. Channels are matched by label; anything a recording lacks is noted "
+        "in the summary.",
+        "the open recording's settings",
+    ),
+    "batch.recordings": Help(
+        "Recordings",
+        "Add files or folders. A file adds its whole recording (every file sharing its name); a folder "
+        "adds every recording in it. Select rows and Remove to leave some out.",
+    ),
+    "batch.outputs": Help(
+        "Outputs",
+        "Which plots the results open on for each modality. Every results file holds the spike times "
+        "and events, so both can be shown later whatever is ticked here.",
+        "both",
+    ),
+    "batch.out_dir": Help(
+        "Results folder",
+        "Where each recording's results file goes (<recording>.cortexresults.npz), with "
+        "batch-summary.csv (one row per recording: events, spikes, σ, problems) and batch-log.txt.",
+        "a CortexUI results folder next to the first recording",
+    ),
     # ── Analysis tab ──────────────────────────────────────────────────────────
     "analysis.method": Help(
         "Method",
@@ -515,6 +540,7 @@ SECTIONS: List[Tuple[str, List[str]]] = [
     ("Spike Detection tab", ["spike.k", "spike.polarity", "spike.refractory", "spike.sigma_rule",
                              "spike.everywhere", "spike.detect"]),
     ("Trials tab", ["trials.modality", "trials.window", "trials.bin"]),
+    ("Run Pipeline on Files", ["batch.pipeline", "batch.recordings", "batch.outputs", "batch.out_dir"]),
     ("Analysis tab", ["analysis.method", "analysis.select_on_plot", "analysis.interval",
                       "analysis.band", "analysis.channels", "analysis.segment", "analysis.overlap"]),
     ("Export dialog", ["export.range", "export.blanking", "export.filters", "export.channels",

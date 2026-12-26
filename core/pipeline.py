@@ -49,6 +49,7 @@ class ModalityStep:
     analog_channel: str  # its channel key (label)
     detection: DetectionSettings
     blanking: BlankingSettings
+    blank: bool = True  # blanking was applied for this modality (a batch blanks only these)
 
     def to_dict(self) -> dict:
         blanking = self.blanking.to_dict()
@@ -59,6 +60,7 @@ class ModalityStep:
             "analog_channel": self.analog_channel,
             "detection": self.detection.to_dict(),
             "blanking": blanking,
+            "blank": self.blank,
         }
 
     @classmethod
@@ -69,6 +71,7 @@ class ModalityStep:
             analog_channel=data["analog_channel"],
             detection=DetectionSettings.from_dict(data.get("detection", {})),
             blanking=BlankingSettings.from_dict(dict(data.get("blanking", {}), excluded_trials=[])),
+            blank=bool(data.get("blank", True)),
         )
 
 
@@ -160,6 +163,7 @@ class Pipeline:
                 analog_channel=channel_keys(a_state)[a.channel],
                 detection=copy.deepcopy(a.settings),
                 blanking=_without_trial_choices(app_state.get_blanking_settings(a.modality)),
+                blank=a.modality in app_state.blanking_results,
             ))
         return cls(
             stream=stream_kind(stream),

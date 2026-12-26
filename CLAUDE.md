@@ -11,10 +11,10 @@ delete details that the code or git history already records.
 | | |
 |---|---|
 | Active branch | `features/batch-pipeline`, stacked on PR #12's branch (still open); retarget to `main` once it merges |
-| Last commit | Batch step 3: results files, results-only viewing (§1 item 51) |
+| Last commit | Batch step 4: Run Pipeline on Files (§1 items 49–52) |
 | Released | **CortexUI 1.1.0**, published 2026-12-09 (1.0.0: 2026-11-19): `github.com/sidhantm123/CortexUI/releases/latest` |
-| Tests | 258 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
-| Next step | Batch step 4: File → Run Pipeline on Files… (§4), then the PR |
+| Tests | 262 passing: `.venv/bin/python -m tests` (exit code 0 checked) |
+| Next step | PR for the batch steps (stacked on PR #12); the user merges. A 1.2.0 release only when asked |
 
 ### Done
 1. Analog events (`78664d0`), editable onset/offset (`7b559ef`), Blanking tab Basic/Advanced (`e60ac42`).
@@ -111,26 +111,24 @@ delete details that the code or git history already records.
     Also: dialogs start at the last folder (`last_recording_dir`, `start_dir`); Basic blanking's Apply under its
     settings (`_CurrentPageTabs`: a QTabWidget sizes to its tallest page); **Fill: Linear | Cubic | Zero** for both
     modes; right-click y range in µV/mV (`ScaledViewBoxMenu`); threshold line kept in view (`set_y_include`).
-49. Batch step 1 (plan 2026-12-26, below): **pipeline files** (`core/pipeline.py`, `*.cortexpipeline.json`, File →
-    Save/Load Pipeline…): filters, analog lines + `DetectionSettings`, blanking per modality, spike settings, all by
-    **channel label** (`channel_keys`; `#N` when labels aren't unique) and stream kind (`stream_kind`: `rec.ns5_seg2`
-    → `ns5`); unticked trials never carry over; a missing label is reported, never guessed. **σ for detection from:
-    view | clean stretches** (`SpikeSettings.sigma_rule`; 20 × 1 s ≥ 3 s from events, `clean_sigma_windows`;
-    `freeze_sigma(windows=…)`); detection is one Qt-free `spike_detect.run_detection`. REF: clean σ ≈ 5 % above a
-    quiet 10 s view; events ICMS 9 / PNS 9 / Tactor 12; saved pipeline → fresh load gives the same setup.
-50. Batch step 2: **Trials** plot tab (`ui/trials_plot.py`, `dsp/trials.py`: `align`, `relative_spans`,
-    `bin_edges`, `psth`): the selected electrode (Overlay: the first) × one modality, trial 1 on top, stimulus shaded,
-    blanked time grey; PSTH = spikes/s per bin over trials with blanked time out of each bin's denominator (fully
-    blanked bins are gaps, `connect="finite"`). Window/bin/modality are view settings in `StreamState` (saved).
-    Redraws only while shown (`_update_trials_view`, also from `_update_plot_chips`). REF full clean-σ detection
-    (BP, Basic ICMS blank): 119 s, 608,596 spikes, peak RSS 1.15 GB.
-51. Batch step 3: **results files** (`core/results.py`, `*.cortexresults.npz`: spike samples as arrays, the rest as one
-    JSON: recording + its files' size/mtime, stream info and state, events, assignments, blanking, the pipeline,
-    outputs). File → Save Results; Load Data/drop open one **results-only** (`ResultsOnlyReader` raises on any read;
-    `is_results_only` guards `_refresh_plot`/`_refresh_analog`; Blanking/Filters/Spike/Analysis tabs, Spectrum and the
-    analog plot off). File → Load Recording of These Results reopens the raw data with the results attached.
-    `results_up_to_date` (same files and pipeline) lets a batch skip. REF: 1.6 MB, saved 0.4 s, opened 0.06 s,
-    Trials plots identical to the raw-loaded ones.
+49–52. **Batch processing** (plan 2026-12-26, §4; user: σ from clean stretches, outputs = data drawn in the app,
+    one electrode at a time). (1) **Pipelines** (`core/pipeline.py`, `*.cortexpipeline.json`, File → Save/Load
+    Pipeline): filters, analog lines + `DetectionSettings`, blanking, spike settings, all by **channel label**
+    (`channel_keys`; `#N` without unique labels) and stream kind (`stream_kind`: `rec.ns5_seg2` → `ns5`); unticked
+    trials never carry over; missing labels are reported, never guessed. **σ for detection from: view | clean
+    stretches** (`sigma_rule`; 20 × 1 s ≥ 3 s from events; one Qt-free `spike_detect.run_detection`). REF: clean σ ≈
+    5 % above a quiet 10 s view. (2) **Trials** tab (`ui/trials_plot.py`, `dsp/trials.py`): trial raster + PSTH for
+    the selected electrode × a modality; blanked time out of each bin's denominator (fully blanked bins = gaps);
+    window/bin are view settings. (3) **Results files** (`core/results.py`, `*.cortexresults.npz`: spike samples as
+    arrays + one JSON); Load Data opens them **results-only** (`ResultsOnlyReader`; raw tabs off); File → Load
+    Recording of These Results reattaches. REF: 1.6 MB, opens in 0.06 s, identical plots. (4) **File → Run Pipeline
+    on Files…** (`ui/batch_dialog.py`, `core/batch.py` `BatchRun`, `BatchWorker`, `ui/batch_status.py` bar above the
+    plots): one recording at a time on a pool thread, reusing `EventDetectWorker`/`BlankingWorker` synchronously
+    (`_step_result`; Cancel reaches the step under way), skips results up to date (`results_up_to_date`: same files'
+    size/mtime and pipeline), keeps going past failures, `batch-summary.csv` + `batch-log.txt`. Quitting asks.
+    A pipeline records which modalities' blanking was **applied** (`ModalityStep.blank`): a batch blanks only those
+    (first REF batch blanked PNS/Tactor too: 604,301 vs 608,596 spikes). REF: detection 119 s alone, 2 hard-linked
+    copies in the window ~157 s each (UI usable meanwhile), peak RSS 1.30 GB, events 9/9/12, results 1.5 MB.
 
 ### Branches and repo
 - **Repo:** `github.com/sidhantm123/CortexUI` (public; renamed from `tdtgui` on 2026-11-19, old URLs redirect).
@@ -431,14 +429,8 @@ Untested for lack of data: TDT `.sev` stores, a real TDT block, a lab probeinter
 
 ### Spike Detection tab: done (§1 item 8); still to come: waveform snippets (overlaid ~2 ms cut-outs)
 
-### Batch processing (plan approved 2026-12-26; user: σ from clean stretches, outputs = data drawn in the app,
-### one electrode at a time, this order)
-1. Pipeline files + σ rule (§1 item 49). 2. **Trials** plot tab: per modality, trial raster + PSTH aligned to
-onset, window pre/post and bin (view settings), blanked time out of the PSTH denominators. 3. Results files
-(`<recording>.cortexresults.npz`: spikes, events, blank spans, σ, pipeline) + results-only viewing (no reader).
-4. **File → Run Pipeline on Files…**: pick files/folders (whole recordings), outputs per modality, output folder;
-one recording at a time in the background (`core/batch.py`), keeps going past failures, skips up-to-date results,
-`batch-summary.csv`.
+### Batch processing: done (§1 items 49–52). Possible next: figure export (PNG/PDF) of Trials plots; a grid of
+### every electrode's PSTH; waveform snippets.
 
 ### Later / unscheduled
 - **Probe map takes priority (user request, 2026-10-27):** once probe-map import is fully built out, a loaded probe map

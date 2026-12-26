@@ -547,3 +547,33 @@ class WorkerManager:
     def wait_all(self, timeout_ms: int = 5000) -> bool:
         """Wait for all workers to complete."""
         return self.thread_pool.waitForDone(timeout_ms)
+
+
+class BatchSignals(QObject):
+    progress = Signal(int, str, int)  # recording index, stage, percent
+    item_done = Signal(object)  # BatchOutcome
+    finished = Signal(object)  # list of BatchOutcome
+    error = Signal(str)
+
+
+class BatchWorker(QRunnable):
+    """A core.batch.BatchRun on a pool thread; the window stays usable meanwhile."""
+
+    def __init__(self, batch):
+        super().__init__()
+        self.batch = batch
+        self.signals = BatchSignals()
+
+    def cancel(self):
+        self.batch.cancel()
+
+    def is_cancelled(self) -> bool:
+        return self.batch.is_cancelled()
+
+    @Slot()
+    def run(self):
+        try:
+            outcomes = self.batch.run(progress=self.signals.progress.emit, item_done=self.signals.item_done.emit)
+            self.signals.finished.emit(outcomes)
+        except Exception as e:
+            self.signals.error.emit(str(e))

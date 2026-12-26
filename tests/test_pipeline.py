@@ -64,6 +64,7 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(back.modalities[0].analog_channel, "ainp2")
         self.assertEqual(back.modalities[0].blanking.excluded_trials, [])
         self.assertEqual(back.spikes.sigma_rule, SIGMA_CLEAN)
+        self.assertFalse(back.modalities[0].blank)  # ICMS blanking was set up but never applied
         with open(path, "w") as f:
             f.write('{"format": "something else"}')
         with self.assertRaises(ValueError):

@@ -41,6 +41,7 @@ from core.pipeline import PIPELINE_SUFFIX, Pipeline
 from core.results import RAW_NOT_LOADED, RESULTS_SUFFIX, is_results_only, load_results, save_results
 from core.view_buffer import window_target, process_buffer
 from core.workers import (
+    BatchWorker,
     WorkerManager,
     BufferLoadWorker,
     SpectralWorker,
@@ -74,6 +75,8 @@ from .blanking_panel import BlankingPanel
 from .spike_panel import SpikePanel
 from .raster_plot import RasterPlot
 from .trials_plot import NO_TRIALS_HINT, TrialsPlot
+from .batch_dialog import BatchDialog
+from .batch_status import BatchStatusBar
 from .recording_chooser import RecordingChooserDialog
 from .load_dialog import choose_file_or_folder
 from .plot_widget import format_volts
@@ -258,6 +261,16 @@ class MainWindow(QMainWindow):
         center_layout = QVBoxLayout(center_widget)
         center_layout.setContentsMargins(0, 0, 0, 0)
 
+        # A batch running in the background shows here (hidden otherwise)
+        self._batch_status = BatchStatusBar()
+        self._batch_status.cancel_requested.connect(self._on_cancel_batch)
+        self._batch_status.open_folder_requested.connect(self._open_batch_folder)
+        self._batch_status.open_results_requested.connect(self._open_batch_results)
+        center_layout.addWidget(self._batch_status)
+        self._batch_worker = None
+        self._batch_out_dir = ""
+        self._batch_count = 0
+
         # Tab widget for Time Series / Spectrum
         self._plot_tabs = QTabWidget()
 
@@ -380,6 +393,10 @@ class MainWindow(QMainWindow):
         load_pipeline = QAction("Load Pipeline...", self)
         load_pipeline.triggered.connect(self._on_load_pipeline)
         file_menu.addAction(load_pipeline)
+
+        run_batch = QAction("Run Pipeline on Files...", self)
+        run_batch.triggered.connect(self._on_run_batch)
+        file_menu.addAction(run_batch)
 
         file_menu.addSeparator()
 
@@ -2633,6 +2650,74 @@ class MainWindow(QMainWindow):
         self._reset_analog_view()
         self._toast.show_message(f"Opened the recording with its results ({Path(meta_path).name})")
 
+    # ------------------------------------------------------------------ batch runs
+
+    # Share of a recording's time each batch stage takes (spike detection dominates)
+    BATCH_STAGES = {"opening": (0.0, 0.02), "detecting events": (0.02, 0.08), "detecting spikes": (0.15, 0.84),
+                    "saving": (0.99, 0.01)}
+
+    def _on_run_batch(self):
+        """File → Run Pipeline on Files: one pipeline over many recordings, in the background."""
+        from core.batch import BatchRun
+        if self._batch_worker is not None:
+            QMessageBox.information(self, "Batch Running", "A batch is already running; wait for it or cancel it.")
+            return
+        state = self._app_state.get_current_state()
+        current = None
+        if state is not None and self._app_state.block is not None and not is_results_only(self._app_state):
+            current = Pipeline.from_app(self._app_state, state.stream_name)
+        start = start_dir(self._settings.value("last_recording_dir", "", type=str), parent=True)
+        dialog = BatchDialog(current, self.RECORDING_FILE_FILTER.split(";;")[0].replace(f" *{RESULTS_SUFFIX}", ""),
+                             start, self._settings.value("last_batch_dir", "", type=str), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._settings.setValue("last_batch_dir", dialog.out_dir)
+        batch = BatchRun(dialog.items, dialog.pipeline, dialog.out_dir, dialog.outputs)
+        worker = BatchWorker(batch)
+        self._batch_worker, self._batch_out_dir, self._batch_count = worker, dialog.out_dir, len(dialog.items)
+        names = [i.label() for i in dialog.items]
+        worker.signals.progress.connect(lambda i, stage, p: self._on_batch_progress(names, i, stage, p))
+        worker.signals.finished.connect(self._on_batch_finished)
+        worker.signals.error.connect(self._on_batch_error)
+        self._batch_status.show_running(f"Batch 1 of {len(names)}: {names[0]} — opening", 0)
+        self._worker_manager.thread_pool.start(worker)
+
+    def _on_batch_progress(self, names, index: int, stage: str, percent: int):
+        base, span = self.BATCH_STAGES.get(stage, (0.08, 0.07) if stage.startswith("blanking") else (0.0, 0.0))
+        overall = 100 * (index + base + span * percent / 100) / max(1, len(names))
+        self._batch_status.show_running(f"Batch {index + 1} of {len(names)}: {names[index]} — {stage} {percent}%",
+                                        overall)
+
+    def _on_batch_finished(self, outcomes):
+        from core.batch import CANCELLED, DONE, FAILED, SKIPPED, SUMMARY_NAME
+        self._batch_worker = None
+        count = {s: sum(o.status == s for o in outcomes) for s in (DONE, SKIPPED, FAILED, CANCELLED)}
+        parts = [f"{count[DONE]} done"]
+        parts += [f"{n} {s}" for s, n in ((SKIPPED, count[SKIPPED]), (FAILED, count[FAILED]),
+                                         (CANCELLED, count[CANCELLED])) if n]
+        self._batch_status.show_done(f"Batch finished: {', '.join(parts)}. Details in {SUMMARY_NAME}.",
+                                     failed=bool(count[FAILED]))
+
+    def _on_batch_error(self, message: str):
+        self._batch_worker = None
+        self._batch_status.show_done("The batch stopped with an error.", failed=True)
+        QMessageBox.warning(self, "Batch Error", f"The batch stopped:\n\n{message}")
+
+    def _on_cancel_batch(self):
+        if self._batch_worker is not None:
+            self._batch_worker.cancel()
+            self._batch_status.show_stopping()
+
+    def _open_batch_folder(self):
+        if self._batch_out_dir:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._batch_out_dir))
+
+    def _open_batch_results(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open Results", self._batch_out_dir,
+                                              f"CortexUI results (*{RESULTS_SUFFIX})")
+        if path:
+            self.open_path(path)
+
     def _on_export_binary(self):
         """Export the current stream as an int16 binary file (.i16 / .bin)."""
         from datetime import datetime
@@ -2838,6 +2923,15 @@ class MainWindow(QMainWindow):
         if not self._export_may_stop("quit"):
             event.ignore()
             return
+        if self._batch_worker is not None:
+            answer = QMessageBox.question(
+                self, "Batch Running",
+                "A batch is still running. Stop it and quit? Recordings already done keep their results.",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._batch_worker.cancel()
         self._stop_jobs()
         self._load_seq += 1  # plot loads still landing are dropped
         self._analog_seq += 1
@@ -2849,6 +2943,8 @@ class MainWindow(QMainWindow):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             self._worker_manager.wait_all(10000)
+            if self._batch_worker is not None:  # stops within a chunk of its current step
+                self._worker_manager.thread_pool.waitForDone(30000)
         finally:
             QApplication.restoreOverrideCursor()
         self._app_state.close()
